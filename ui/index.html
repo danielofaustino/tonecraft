@@ -87,7 +87,7 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
 <main>
 <header><h1>guitarreel</h1><nav role="tablist">
 <button role="tab" data-tab="musica" aria-selected="true">Música</button><button role="tab" data-tab="gravar">Gravar</button>
-<button role="tab" data-tab="final">Finalizar</button><button role="tab" data-tab="timbre">Timbre</button></nav></header>
+<button role="tab" data-tab="final">Finalizar</button><button role="tab" data-tab="guitarra">Guitarra</button><button role="tab" data-tab="timbre">Timbre</button></nav></header>
 
 <section id="musica">
   <form class="row" id="sform"><input class="grow" type="text" id="q" placeholder="Busque no YouTube ou cole um link" autocomplete="off" aria-label="Busca no YouTube"><button class="pri">Buscar</button></form>
@@ -136,6 +136,27 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <button id="cal">Calibrar</button>
 </section>
 
+<section id="guitarra" hidden>
+  <div class="row"><select id="gsel" class="grow" aria-label="Guitarra"></select><button id="gnew">Nova</button><button id="gdel">Excluir</button></div>
+  <h2>Dados</h2>
+  <div class="form">
+    <label for="gname">Nome</label><input type="text" id="gname" maxlength="60"><span></span>
+    <label for="gstr">Cordas</label><input type="text" id="gstr" maxlength="40" placeholder="10-46"><span></span>
+    <label for="gtun">Afinação</label><input type="text" id="gtun" maxlength="40"><span></span>
+  </div>
+  <h2>Captadores</h2><div class="form" id="gpick"></div>
+  <h2>Chave</h2>
+  <div class="form"><label for="gn">Posições</label><select id="gn"><option>1</option><option>2</option><option>3</option><option>5</option></select><span></span></div>
+  <div class="form" id="gpos" style="margin-top:10px"></div>
+  <div class="form" style="margin-top:10px">
+    <label for="gsplit">Split</label><select id="gsplit"><option value="">não tem</option><option value="ponte">ponte</option><option value="meio">meio</option><option value="braco">braço</option></select><span></span>
+    <label for="gctl">Como aciona</label><input type="text" id="gctl" maxlength="60"><span></span></div>
+  <p class="row"><button class="pri" id="gsave">Salvar guitarra</button></p>
+  <h2>Medir o som real</h2>
+  <p class="hint">Volume e tone da guitarra no 10. Escolha a posição, clique em Medir e toque acordes abertos com a mesma força por 10 s. Usa o sinal seco, então o patch não interfere. O áudio não é guardado. Mudar captadores, chave, cordas ou afinação apaga as medições.</p>
+  <div style="overflow-x:auto"><table id="gmeas"></table></div>
+</section>
+
 <section id="timbre" hidden>
   <p class="hint" style="margin-top:0">Separa a guitarra da música e sugere um patch. Estima ganho e delay; não detecta modulação, wah, reverb nem microfone. Ouça antes de confiar.</p>
   <div class="form">
@@ -143,6 +164,7 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
     <label for="ta">Trecho</label><div><audio id="tau" controls preload="metadata" style="width:100%"></audio>
       <div class="row" style="margin-top:8px"><input type="text" id="ta" value="0:00" size="5" aria-label="Início do trecho"><button id="tset">Início aqui</button><input type="text" id="tz" value="1:00" size="5" aria-label="Fim do trecho"><button id="zset">Fim aqui</button><button id="tplay">Ouvir trecho</button></div>
       <p class="hint" id="test" style="margin:8px 0 0"></p></div><span></span>
+    <label for="tgt">Captador na gravação</label><select id="tgt"><option value="">não sei</option><option>single ponte</option><option>single meio</option><option value="single braco">single braço</option><option value="single 2/4">single, posição 2 ou 4</option><option>humbucker ponte</option><option value="humbucker braco">humbucker braço</option><option value="p90">P90</option></select><span></span>
     <label for="amp">Amp, se souber</label><input type="text" id="amp" placeholder="Marshall JCM800"><span></span>
     <label for="cab">Caixa, se souber</label><input type="text" id="cab"><span></span>
     <label for="drive">Drive, se souber</label><input type="text" id="drive" placeholder="Klon Centaur"><span></span>
@@ -151,7 +173,15 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <h2>Plano</h2>
   <select id="tone" aria-label="Plano"></select>
   <div id="plan" style="margin-top:10px;overflow-x:auto"></div>
-  <div class="row" style="margin-top:14px"><input type="text" id="dest" list="blank" placeholder="Destino: A58-2" size="14" aria-label="Destino"><datalist id="blank"></datalist><input type="text" id="pname" maxlength="16" placeholder="Nome do patch" size="18" aria-label="Nome do patch">
+  <h2>Aproximar da gravação</h2>
+  <p class="hint">Toca o seu sinal seco pela Ampero, compara com a gravação e escolhe caixa ou IR e EQ. Use um take em que você toca algo parecido, com a posição de captador sugerida. A pedaleira fica ocupada e sua guitarra muda; não pise nela. Nada é salvo e ela volta ao patch atual, mas edições não salvas se perdem.</p>
+  <div class="form">
+    <label for="mtake">Take com a guitarra</label><select id="mtake"></select><span></span>
+    <label for="mpref">Caixa ou IR</label><select id="mpref"><option value="auto">o que medir melhor</option><option value="cab">só caixas de fábrica</option><option value="ir">só IRs (fábrica e meus)</option></select><span></span></div>
+  <p class="row"><button id="cabs">Medir caixas e IRs (4 min, uma vez)</button><button class="pri" id="match">Ajustar por reamp</button></p>
+  <div id="mres"></div>
+  <h2>Gravar o patch</h2>
+  <div class="row"><input type="text" id="dest" list="blank" placeholder="Destino: A58-2" size="14" aria-label="Destino"><datalist id="blank"></datalist><input type="text" id="pname" maxlength="16" placeholder="Nome do patch" size="18" aria-label="Nome do patch">
     <button id="sim">Simular</button><button id="write">Gravar na Ampero</button></div>
   <p class="row" id="confirm" hidden><span>Gravar em <b id="cdest"></b>? Edições não salvas na pedaleira se perdem.</span><button class="pri" id="yes">Sim, gravar</button><button id="no">Cancelar</button></p>
   <p class="hint">Só grava em slot vazio (confere o conteúdo, não o nome), faz backup antes e lê de volta.</p>
@@ -190,7 +220,7 @@ function show(list){$('results').replaceChildren(...list.map(v=>el('div',{classN
 /* biblioteca */
 function fill(sel,items,keep,extra){const v=keep??sel.value;sel.replaceChildren(...(extra?[el('option',{value:'',textContent:extra})]:[]),...items.map(x=>el('option',{value:x,textContent:x.replace(/\.wav$/,'').replaceAll('_',' ')})));if([...sel.options].some(o=>o.value===v))sel.value=v}
 async function refresh(pick={}){lib=await post('library');
-  fill($('track'),lib.tracks,pick.track,'Sem backing (ao vivo)');fill($('ttrack'),lib.tracks,pick.track);if(!$('timbre').hidden)tsong();fill($('take'),lib.takes,pick.take);fill($('tone'),lib.tones.map(t=>t.name),pick.tone);
+  fill($('track'),lib.tracks,pick.track,'Sem backing (ao vivo)');fill($('ttrack'),lib.tracks,pick.track);if(!$('timbre').hidden)tsong();fill($('take'),lib.takes,pick.take);fill($('tone'),lib.tones.map(t=>t.name),pick.tone);fill($('mtake'),lib.takes,pick.take);guitarUI();
   $('tracks').replaceChildren(...lib.tracks.map(t=>el('div',{className:'item track'},el('b',{textContent:t.replace(/\.wav$/,'').replaceAll('_',' ')}),el('button',{textContent:'Gravar com esta',onclick(){$('track').value=t;tab('gravar')}}))));
   if(!lib.tracks.length)$('tracks').textContent='Nenhuma ainda. Busque acima e clique em Usar.';
   $('outs').replaceChildren(...lib.outs.map(o=>el('div',{className:'item track'},el('b',{textContent:o}),el('div',{className:'row'},el('button',{textContent:'Assistir',onclick:()=>play(o)}),el('button',{textContent:'Baixar',onclick(){location.href=`/media/out/${o}?dl=1`}})))));
@@ -241,7 +271,7 @@ const es=new EventSource('/events');let lastRec='idle';
 es.onmessage=async e=>{S=JSON.parse(e.data);meter(S.levels||{});
   const r=S.rec,run=r!=='idle';$('count').hidden=r!=='countdown';$('count').textContent=S.value;$('badge').hidden=r!=='recording';$('badge').textContent='REC '+mmss(S.value);
   $('rec').textContent={idle:'Gravar',preparing:'Preparando…',countdown:'Cancelar',recording:'Parar',finishing:'Salvando…'}[r]||r;$('rec').className=run?'stop':'';$('rec').disabled=r==='preparing'||r==='finishing'||!!S.job;
-  for(const b of['render','stems','cal','analyze','sim','write'])$(b).disabled=run||!!S.job;
+  for(const b of['render','stems','cal','analyze','sim','write','cabs','match'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs)$('match').disabled=true;
   $('cancel').hidden=!(S.job&&S.cancellable);if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');
   if(S.rev!==rev){const first=rev<0;rev=S.rev;
     if(S.job)say(S.job+'…');else if(S.error)say(S.error,1);else if(S.job_error){say(S.job_error,1);tlog(S.job_error)}
@@ -269,16 +299,38 @@ $('ttrack').onchange=tsong;for(const i of['ta','tz'])$(i).oninput=est;$('tset').
 let tstop=0;$('tplay').onclick=()=>{const[a,z]=seg();if(!(z>a))return est();tstop=z;$('tau').currentTime=a;$('tau').play()};$('tau').ontimeupdate=()=>{if(tstop&&$('tau').currentTime>=tstop){$('tau').pause();tstop=0}};$('tau').onseeking=()=>{if($('tau').currentTime>tstop)tstop=0};
 $('cancel').onclick=()=>{$('cancel').hidden=true;go('job/cancel')};est();
 const tlog=t=>{$('tlog').textContent=t;$('tlog').hidden=!t};
-$('analyze').onclick=()=>{const[a,z]=seg();if(!(z-a>=5&&z-a<=300))return say('Escolha um trecho de 5 s a 5 min (ex.: 1:20 a 2:10).',1);$('tau').pause();tlog('');go('tone/analyze',{track:$('ttrack').value,start:a,end:z,amp:$('amp').value,cab:$('cab').value,drive:$('drive').value,reverb:$('rv').checked})};
-function plan(){const t=lib.tones.find(t=>t.name===$('tone').value);$('plan').replaceChildren();if(!t){$('plan').textContent='Nenhum plano ainda.';return}const a=t.plan.analysis;
+$('analyze').onclick=()=>{const[a,z]=seg();if(!(z-a>=5&&z-a<=300))return say('Escolha um trecho de 5 s a 5 min (ex.: 1:20 a 2:10).',1);$('tau').pause();tlog('');go('tone/analyze',{track:$('ttrack').value,start:a,end:z,amp:$('amp').value,cab:$('cab').value,drive:$('drive').value,reverb:$('rv').checked,target:$('tgt').value})};
+function plan(){const t=lib.tones.find(t=>t.name===$('tone').value);$('plan').replaceChildren();if(!t){$('plan').textContent='Nenhum plano ainda.';mres();return}const a=t.plan.analysis;
+  const gu=t.plan.guitar;if(gu)$('plan').append(el('p',{},el('b',{textContent:`${gu.guitar}: ${gu.voicing}`}),...gu.notes.map(n=>el('span',{className:'hint',style:'display:block',textContent:n}))));mres(t.plan.match);
   $('plan').append(el('p',{className:'hint',textContent:`Ganho ${a.gain} (confiança ${a.gain_confidence}); delay ${a.delay_ms?a.delay_ms+' ms':'não detectado'}. Não estimado: ${t.plan.nao_estimado.join(', ')}.`}),
   el('table',{},el('tr',{},...['Bloco','Modelo','Ajustes','Motivo'].map(h=>el('th',{textContent:h}))),...t.plan.blocks.map(b=>el('tr',{},el('td',{textContent:b.category}),el('td',{textContent:b.model}),el('td',{textContent:b.knobs.map(k=>`${k.name} ${k.value}`).join(', ')}),el('td',{className:'mut',textContent:b.why})))))}
 $('tone').onchange=plan;
+function mres(m){$('mres').replaceChildren();if(!m)return;const n={cab:'Melhor caixa de fábrica + EQ',ir:'Melhor IR + EQ',antes:'Como estava'};
+  $('mres').append(el('table',{},el('tr',{},...['','Modelo','Distância medida'].map(h=>el('th',{textContent:h}))),...['antes','cab','ir'].filter(k=>m.real[k]).map(k=>el('tr',{},el('td',{textContent:n[k]}),el('td',{textContent:m.real[k].label}),el('td',{textContent:m.real[k].measured.toFixed(1)+' dB'})))),
+  el('p',{className:'hint',textContent:(m.tie?'Caixa e IR empatam. ':'')+`Menor é mais parecido. A própria gravação varia ${m.repeatability.toFixed(1)} dB entre as metades, então diferenças menores que isso não significam nada. Compara só o equilíbrio de frequências, de 100 Hz a 6 kHz.`}))}
+let armed=0;for(const[b,f]of[['cabs',()=>go('tone/cabs')],['match',()=>go('tone/match',{tone:$('tone').value,take:$('mtake').value,prefer:$('mpref').value})]]){const t=$(b).textContent;$(b).onclick=()=>{if($(b).dataset.arm){delete $(b).dataset.arm;$(b).textContent=t;f();return}$(b).dataset.arm=1;$(b).textContent='Vai assumir a pedaleira. Clique de novo para confirmar';clearTimeout(armed);armed=setTimeout(()=>{delete $(b).dataset.arm;$(b).textContent=t},6000)}}
+
+/* guitarra */
+const PK={ponte:'Ponte',meio:'Meio',braco:'Braço'},TY=['nenhum','single','humbucker','p90'],CB=['ponte','ponte+meio','meio','meio+braco','braco','ponte+braco','ponte+meio+braco'];
+let gidx=null,gdirty=false;
+for(const p in PK){$('gpick').append(el('label',{textContent:PK[p],htmlFor:'gp_'+p}),el('div',{className:'row'},el('select',{id:'gp_'+p},...TY.map(t=>el('option',{value:t,textContent:t==='p90'?'P90':t}))),el('input',{type:'text',id:'gm_'+p,maxLength:60,className:'grow',placeholder:'modelo'})),el('span'))}
+function gpos(list){$('gpos').replaceChildren(...list.flatMap((c,i)=>[el('label',{textContent:`Posição ${i+1}`,htmlFor:'gc_'+i}),el('select',{id:'gc_'+i,value:c},...CB.map(x=>el('option',{value:x,textContent:x.replaceAll('braco','braço').replaceAll('+',' + '),selected:x===c}))),el('span')]))}
+const gread=()=>({name:$('gname').value,strings:$('gstr').value,tuning:$('gtun').value,split:$('gsplit').value,split_control:$('gctl').value,positions:[...$('gpos').querySelectorAll('select')].map(s=>s.value),pickups:Object.fromEntries(Object.keys(PK).map(p=>[p,{type:$('gp_'+p).value,model:$('gm_'+p).value}]))});
+function gfill(g){$('gname').value=g.name;$('gstr').value=g.strings;$('gtun').value=g.tuning;$('gsplit').value=g.split;$('gctl').value=g.split_control;$('gn').value=g.positions.length;gpos(g.positions);for(const p in PK){$('gp_'+p).value=g.pickups[p].type;$('gm_'+p).value=g.pickups[p].model}gdirty=false}
+function guitarUI(){const d=lib.guitars;if(!d)return;$('gsel').replaceChildren(...d.guitars.map((g,i)=>el('option',{value:i,textContent:g.name,selected:i===d.active})));$('gdel').disabled=d.guitars.length<2;
+  const g=d.guitars[d.active];if(!gdirty||(gidx!==d.active&&gidx!==-1)){gidx=d.active;gfill(g)}
+  $('gmeas').replaceChildren(el('tr',{},...['Posição','Nível','Brilho','Centro',''].map(h=>el('th',{textContent:h}))),...lib.voicings.map(v=>{const m=g.measures?.[v.key];return el('tr',{},el('td',{textContent:v.label}),el('td',{textContent:m?m.level_db+' dB'+(m.clipped?' (clipou)':''):'–'}),el('td',{textContent:m?m.bright_db+' dB':'–'}),el('td',{textContent:m?m.centroid_hz+' Hz':'–'}),el('td',{},el('button',{className:'gm',textContent:m?'Medir de novo':'Medir',onclick(){if(gdirty)return say('Salve a guitarra antes de medir.',1);go('guitar/measure',{key:v.key})}})))}))}
+$('guitarra').addEventListener('input',e=>{if(e.target.id!=='gsel')gdirty=true});
+$('gn').onchange=()=>{const n=+$('gn').value,d={1:['ponte'],2:['ponte','braco'],3:['ponte','ponte+braco','braco'],5:['ponte','ponte+meio','meio','meio+braco','braco']};gpos(d[n])};
+const gdo=async(p,b)=>{try{await post(p,b);gdirty=false;gidx=null;await refresh();say('Guitarra salva.')}catch(e){say(e.message,1)}};
+$('gsave').onclick=()=>gdo('guitar/save',{index:gidx<0?null:gidx,guitar:gread()});$('gsel').onchange=()=>gdo('guitar/use',{index:+$('gsel').value});
+$('gnew').onclick=()=>{gfill({name:'',strings:'',tuning:'E padrão',split:'',split_control:'',positions:['ponte','ponte+meio','meio','meio+braco','braco'],pickups:{ponte:{type:'humbucker',model:''},meio:{type:'single',model:''},braco:{type:'single',model:''}}});gidx=-1;gdirty=true;$('gname').focus()};
+$('gdel').onclick=()=>gidx>=0&&gdo('guitar/delete',{index:gidx});
 const ap=w=>go('tone/apply',{tone:$('tone').value,dest:$('dest').value.trim().toUpperCase(),name:$('pname').value,write:w});
 $('sim').onclick=()=>ap(false);$('write').onclick=()=>{$('cdest').textContent=$('dest').value||'?';$('confirm').hidden=false};$('no').onclick=()=>$('confirm').hidden=true;$('yes').onclick=()=>{$('confirm').hidden=true;ap(true)};
 
 async function hw(){try{const h=await post('hardware');for(const k in h.cam){const r=$('c_'+k);if(r){r.value=h.cam[k];r.nextElementSibling.textContent=h.cam[k]}}if(h.volume!=null){$('vol').value=h.volume;lab('vol')}}catch{}}
-look();cam();refresh().catch(e=>say(e.message,1));hw();if(['musica','gravar','final','timbre'].includes(location.hash.slice(1)))tab(location.hash.slice(1));
+look();cam();refresh().catch(e=>say(e.message,1));hw();if(['musica','gravar','final','guitarra','timbre'].includes(location.hash.slice(1)))tab(location.hash.slice(1));
 </script>
 </body>
 </html>

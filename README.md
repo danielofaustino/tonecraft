@@ -18,6 +18,13 @@ Not affiliated with or endorsed by Hotone. "Hotone" and "Ampero" are trademarks 
     ./guitartone apply tones/X/plan.json A58-3 NAME          # dry run
     ./guitartone apply tones/X/plan.json A58-3 NAME --write  # writes
 
+    ./guitartone cabs                                        # measures every CAB/IR once (~4 min, edit buffer only, nothing saved)
+    ./guitartone match tones/X/plan.json --take takes/T      # picks CAB or IR + EQ by re-amping your dry take
+
+Reamp notes: PipeWire varies playback speed for ~12 s after a stream starts (so we warm up and average power);
+USB OUT 3/4 reaches the chain 20 dB hotter than the guitar input does on USB 7. `cabs` refuses to save if a re-measure
+differs by more than 1.5 dB. Distance compares tonal balance only (100 Hz-6 kHz). Guitar profiles live in `guitars.json`.
+
 ## Status (2026-11-25, one pedal, firmware V1.7.0, Ubuntu 26.04)
 
 | Part | Status |

@@ -16,3 +16,6 @@ config.json
 *.nam
 *.namb
 *.clo
+guitars.json
+guitars.tmp
+cabs.json

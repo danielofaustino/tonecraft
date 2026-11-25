@@ -14,6 +14,8 @@ if _VENV.exists() and Path(sys.prefix).resolve() != _VENV.resolve():
     os.execv(_VENV / "bin/python", [str(_VENV / "bin/python"), *sys.argv])
 sys.dont_write_bytecode = True
 import numpy as np
+sys.path.insert(0, str(ROOT))
+import guitars
 
 _ld = importlib.machinery.SourceFileLoader("guitarreel", str(ROOT / "guitarreel"))
 gr = importlib.util.module_from_spec(importlib.util.spec_from_loader("guitarreel", _ld))
@@ -168,9 +170,10 @@ def rec_start(track, seconds, countdown):
 JOB = {"proc": None, "cancelled": False}
 
 
-def job(label, cmd, parse=None, cancellable=True):
+def job(label, cmd, parse=None, cancellable=True, soft=False):
+    """soft: cancela pedindo ao processo (reamp termina o SysEx e devolve o patch), sem matar nada."""
     claim(job=label, progress=None, cancellable=cancellable)
-    JOB.update(proc=None, cancelled=False)
+    JOB.update(proc=None, cancelled=False, soft=soft)
     had = {p.name for p in gr.TRACKS.iterdir()}
     had_parts = {p.name for p in gr.OUT.glob("*.part")}
 
@@ -209,6 +212,8 @@ def job(label, cmd, parse=None, cancellable=True):
 
 
 def kill_job(p):
+    if JOB["soft"]:
+        return p.poll() is None and p.send_signal(signal.SIGTERM)
     def go(sig):
         try: os.killpg(p.pid, sig)
         except ProcessLookupError: pass
@@ -270,7 +275,8 @@ def library():
     for p in ls(gr.ROOT / "backups", "*/resumo.json")[:1]:
         blank = json.loads(p.read_text()).get("vazios", [])
     return {"tracks": [x.name for x in ls(gr.TRACKS, "*.wav")], "takes": [x.parent.name for x in ls(gr.TAKES, "*/audio.f32")],
-            "outs": [x.name for x in ls(gr.OUT, "*.mp4")], "tones": tones, "blank": blank, "config": gr.cfg()}
+            "outs": [x.name for x in ls(gr.OUT, "*.mp4")], "tones": tones, "blank": blank, "config": gr.cfg(), "guitars": guitars.load(),
+            "voicings": [{"key": k, "label": l} for k, l, _ in guitars.voicings(guitars.active())], "cabs": (gr.ROOT / "cabs.json").exists()}
 
 
 def sink_id():
@@ -327,7 +333,31 @@ def api(path, b):
         for k in ("amp", "cab", "drive"):
             if str(b.get(k) or "").strip(): cmd += [f"--{k}={str(b[k]).strip()[:60]}"]
         if b.get("reverb"): cmd += ["--reverb"]
+        if b.get("target"):
+            if b["target"] not in guitars.TARGETS: raise Fail("captador da gravacao invalido")
+            cmd += [f"--target={b['target']}"]
         job("Analisando o timbre", cmd, lambda o: {"tone": Path(re.search(r"plano: (.+)/plan\.json", o).group(1)).name, "log": o.strip()[-2000:]})
+    elif path == "tone/cabs": job("Medindo caixas e IRs", [ROOT / "guitartone", "cabs"], soft=True)
+    elif path == "tone/match":
+        if b.get("prefer") not in ("auto", "cab", "ir"): raise Fail("preferencia invalida")
+        d = safe(gr.ROOT / "tones", b.get("tone"))
+        job("Ajustando caixa e EQ por reamp (~2 min)", [ROOT / "guitartone", "match", d / "plan.json", "--take", safe(gr.TAKES, b.get("take")), f"--prefer={b['prefer']}"],
+            lambda o: {"tone": d.name, "log": o.strip()[-2500:]}, soft=True)
+    elif path == "guitar/save":
+        d = guitars.load(); i = b.get("index")
+        if i is None: d["guitars"].append(guitars.clean(b.get("guitar") or {})); i = len(d["guitars"]) - 1
+        else:
+            i = int(num(i, 0, len(d["guitars"]) - 1, "guitarra")); d["guitars"][i] = guitars.clean(b.get("guitar") or {}, d["guitars"][i])
+        d["active"] = i; guitars.save(d)
+    elif path == "guitar/use":
+        d = guitars.load(); d["active"] = int(num(b.get("index"), 0, len(d["guitars"]) - 1, "guitarra")); guitars.save(d)
+    elif path == "guitar/delete":
+        d = guitars.load()
+        if len(d["guitars"]) < 2: raise Fail("precisa sobrar ao menos uma guitarra")
+        d["guitars"].pop(int(num(b.get("index"), 0, len(d["guitars"]) - 1, "guitarra"))); d["active"] = 0; guitars.save(d)
+    elif path == "guitar/measure":
+        if b.get("key") not in [k for k, *_ in guitars.voicings(guitars.active())]: raise Fail("posicao invalida")
+        job("Medindo a guitarra: toque agora", [ROOT / "guitarreel", "measure", b["key"], "--seconds", "10"])
     elif path == "tone/apply":
         # sem --overwrite nem --force-firmware: as travas do guitartone decidem
         plan = safe(gr.ROOT / "tones", b.get("tone")) / "plan.json"

@@ -420,6 +420,30 @@ def cmd_render(a):
     elif dur > 60: print("  nota: Stories do Instagram divide/corta acima de 60s; Reels, Shorts e TikTok ok")
 
 
+def cmd_measure(a):
+    """Mede o sinal seco (USB 7) de uma posicao da guitarra ativa. Nao usa a camera e nao guarda o audio."""
+    import tempfile
+    sys.path.insert(0, str(ROOT))
+    import guitars
+    g = guitars.active()
+    if a.key not in [k for k, *_ in guitars.voicings(g)]: die(f"posicao {a.key} nao existe em {g['name']}")
+    src, snk = ampero_nodes()
+    with tempfile.TemporaryDirectory() as td:
+        p = None
+        try:
+            p = start_audio(Path(td) / "audio.f32", src, snk); time.sleep(a.seconds)
+        finally:
+            stop(p)
+        d = load(Path(td))
+    try: m = guitars.measure(d[:, 6], RATE)
+    except guitars.Bad as e: die(str(e))
+    cur = guitars.load()                    # rele: a pessoa pode ter editado enquanto media
+    if cur["guitars"][cur["active"]]["name"] != g["name"]: die("a guitarra ativa mudou durante a medicao")
+    cur["guitars"][cur["active"]].setdefault("measures", {})[a.key] = m
+    guitars.save(cur)
+    print(json.dumps(m))
+
+
 def cmd_calibrate(a):
     """Mede ida+volta: cabo P10 de FX SEND -> FX RETURN e, na Ampero, Global > USB Audio > FX SND SOURCE = USB OUT 1/2."""
     import tempfile
@@ -460,6 +484,7 @@ def main():
     s.add_argument("--guitar", type=float, default=0, help="dB"); s.add_argument("--backing", type=float, default=0, help="dB")
     s.add_argument("--nudge", type=float, default=0, help="ms, >0 atrasa o video"); s.add_argument("--mix", help="wav mixado no Ardour (mesma linha do tempo dos stems)")
     s.set_defaults(f=cmd_render)
+    s = sp.add_parser("measure", help="mede o DI de uma posicao da guitarra ativa"); s.add_argument("key"); s.add_argument("--seconds", type=float, default=10); s.set_defaults(f=cmd_measure)
     sp.add_parser("calibrate", help="mede latencia com cabo FX SEND->RETURN").set_defaults(f=cmd_calibrate)
     a = ap.parse_args(); a.f(a)
 

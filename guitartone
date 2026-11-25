@@ -147,9 +147,16 @@ def pick_model(cat, category, name):
     die(f"{name!r} nao existe em {category}")
 
 
-def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False):
+def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False, target=""):
     cat = catalog()
     r_amp, r_kn, r_cab = RIGS[a["gain"]]
+    import guitars
+    rec = guitars.recommend(guitars.active(), target, a["gain"])
+    amp_m = pick_model(cat, "AMP", amp or r_amp)
+    kn = {} if amp else dict(r_kn)
+    if rec["gain_delta"]:
+        g_knob = next((p for p in amp_m.params if p.name in ("Gain", "Volume")), None)
+        if g_knob: kn[g_knob.name] = kn.get(g_knob.name, float(g_knob.default)) + rec["gain_delta"]
     blocks = []
 
     def add(c, n, kn, why):
@@ -165,20 +172,22 @@ def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False):
     if a["gain"] == "drive":
         add("DYN", "AI Gate", {"Threshold": 30}, "gate: ganho alto")
     if drive: add("DRV", drive, {}, "pedido por --drive")
-    add("AMP", amp or r_amp, r_kn if not amp else {}, f"ganho estimado '{a['gain']}' (score {a['gain_score']}, confianca {a['gain_confidence']})" if not amp else "pedido por --amp")
+    add("AMP", amp or r_amp, kn, f"ganho estimado '{a['gain']}' (score {a['gain_score']}, confianca {a['gain_confidence']})" if not amp else "pedido por --amp")
     add("CAB", cab or r_cab, {}, "par do amp" if not cab else "pedido por --cab")
     add("EQ", "Graphic EQ", {}, "zerado: so da para casar o EQ ouvindo a saida da pedaleira (reamp)")
     if a["delay_ms"]:
         add("DLY", "Digital Delay S", {"Time": round(a["delay_ms"]), "Mix": 20}, f"eco coerente em {a['delay_ms']} ms (forca {a['delay_strength']})")
     if reverb: add("RVB", "Small Plate", {}, "pedido por --reverb")
-    return {"name": name, "analysis": a, "blocks": blocks,
-            "nao_estimado": ["modulacao (chorus/phaser/flanger)", "wah", "reverb", "microfone/IR exato", "captador e afinacao"]}
+    return {"name": name, "analysis": a, "guitar": rec, "blocks": blocks,
+            "nao_estimado": ["modulacao (chorus/phaser/flanger)", "wah", "reverb", "microfone/IR exato", "captador da gravacao (informe com --target) e afinacao"]}
 
 
 def show(plan):
     a = plan["analysis"]
     print(f"\n{plan['name']}: ganho {a['gain']} (score {a['gain_score']}, {a['gain_confidence']}); "
           f"delay {a['delay_ms'] or 'nao detectado'}; {a['active_seconds']}s de guitarra; estereo {a['stereo_correlation']}")
+    if g := plan.get("guitar"):
+        print(f"  guitarra: {g['guitar']} -> {g['voicing']}" + "".join(f"\n    - {n}" for n in g["notes"]))
     for b in plan["blocks"]:
         print(f"  A{b['slot']+1:<2d} {b['category']:4s} {b['model']:18s} {', '.join(f'{k['name']}={k['value']:g}' for k in b['knobs']):26s} {b['why']}")
     print("  nao estimado: " + ", ".join(plan["nao_estimado"]))
@@ -201,7 +210,7 @@ def cmd_analyze(o):
     a = analyze(g)
     if energy:
         a["guitar_share_db"] = round(10 * np.log10(energy["guitar"] / sum(energy.values()) + 1e-12), 1)
-    plan = build_plan(name, a, o.amp, o.cab, o.drive, o.reverb)
+    plan = build_plan(name, a, o.amp, o.cab, o.drive, o.reverb, o.target)
     (d / "plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False))
     show(plan)
     print(f"plano: {d/'plan.json'}")
@@ -295,9 +304,15 @@ def read_patch(label, tries=4):
 
 
 def current_label():
+    """Patch atual; mexer na pedaleira gera mensagens que se misturam a resposta, por isso tenta de novo."""
     import struct
     from ampero2 import protocol
-    return protocol.patch_label(struct.unpack("<I", bytes.fromhex(amp("global", 9)))[0])
+    for _ in range(4):
+        raw = bytes.fromhex(amp("global", 9))
+        if len(raw) == 4 and struct.unpack("<I", raw)[0] < 300:
+            return protocol.patch_label(struct.unpack("<I", raw)[0])
+        time.sleep(0.5)
+    die("a pedaleira esta ocupada (alguem mexendo nela?); tente de novo")
 
 
 def is_blank(raw):
@@ -323,6 +338,67 @@ def cmd_backup(_):
         read_patch(start)
     (d / "resumo.json").write_text(json.dumps({"vazios": blank, "chamados_Empty_mas_com_conteudo": odd}, indent=1))
     print(f"{len(list(d.glob('*.bin')))} patches em {d}; vazios de verdade: {len(blank)}; 'Empty' com conteudo: {len(odd)}; de volta em {current_label()}")
+
+
+def modules():
+    import importlib.machinery, importlib.util, signal
+    import reamp
+    signal.signal(signal.SIGTERM, lambda *_: reamp.STOP.update(now=True))
+    signal.signal(signal.SIGINT, lambda *_: reamp.STOP.update(now=True))
+    ld = importlib.machinery.SourceFileLoader("guitarreel", str(ROOT / "guitarreel"))
+    gr = importlib.util.module_from_spec(importlib.util.spec_from_loader("guitarreel", ld)); ld.exec_module(gr)
+    fw = firmware()
+    if fw != KNOWN_FW: die(f"firmware {fw}; o reamp so foi testado na {KNOWN_FW}")
+    return reamp, gr
+
+
+def cmd_cabs(_):
+    reamp, gr = modules()
+    res, flat = reamp.measure_cabs(sys.modules[__name__], gr)
+    print(f"{len(res) - len(flat)} caixas e IRs medidos")
+
+
+def best_di(gr, take, seconds=12):
+    """O trecho mais tocado do sinal seco (USB 7) do take."""
+    d = gr.load(Path(take))[:, 6]; n = min(int(seconds * gr.RATE), len(d))
+    h = gr.RATE // 4
+    e = np.array([np.abs(d[i:i + h]).mean() for i in range(0, len(d) - h + 1, h)])
+    w = n // h; act = e > e.max() * .08
+    i = int(np.argmax(np.convolve(act, np.ones(w), "valid"))) if len(act) > w else 0
+    x = d[i * h:i * h + n].copy()
+    if np.abs(x).max() < 10**(-45 / 20): die("o take quase nao tem guitarra seca (USB 7)")
+    if act[i:i + w].sum() * .25 < 4: die("o take tem menos de 4 s de guitarra tocada")
+    return x
+
+
+def cmd_match(o):
+    """Escolhe CAB/IR e EQ por reamp e atualiza o plano (guarda o anterior em plan.antes.json)."""
+    import soundfile as sf
+    reamp, gr = modules()
+    p = Path(o.plan); plan = json.loads(p.read_text())
+    ref, sr = sf.read(p.parent / "guitarra.wav", dtype="float32")
+    r = reamp.match(sys.modules[__name__], gr, plan, ref.mean(1), sr, best_di(gr, o.take))
+    real, rep = r["real"], r["repeatability"]
+    pick = real.get(o.prefer) or min((real[k] for k in ("cab", "ir") if k in real), key=lambda v: v["measured"])
+    tie = "ir" in real and abs(real["ir"]["measured"] - real["cab"]["measured"]) < rep
+    (p.parent / "plan.antes.json").write_text(p.read_text())
+    blocks = [b for b in plan["blocks"] if b["category"] not in ("CAB", "IR") and b["model"] != "Graphic EQ"]
+    at = 1 + max(i for i, b in enumerate(blocks) if b["category"] == "AMP")
+    why = f"distancia {pick['measured']} dB (reamp)" + (f"; era {real['antes']['measured']}" if "antes" in real else "")
+    cat = catalog()
+    eqm = {x.index: x.name for x in cat.find("EQ", "Graphic EQ").params}
+    blocks[at:at] = [{"category": pick["category"], "model": pick["model"], "based_on": pick["label"], "knobs": [], "why": f"{pick['label']}: {why}"},
+                     {"category": "EQ", "model": "Graphic EQ", "based_on": "", "why": "ajustado por reamp, limitado a 6 dB",
+                      "knobs": [{"index": i, "name": eqm[i], "value": v} for i, v in enumerate(pick["eq"])]}]
+    for i, b in enumerate(blocks): b["slot"] = i
+    plan["blocks"] = blocks
+    plan["match"] = {"real": {k: {x: v[x] for x in ("category", "label", "measured")} for k, v in real.items()}, "repeatability": rep, "tie": tie,
+                     "ranking": [{x: v[x] for x in ("category", "label", "with_eq")} for v in r["ranking"][:6]]}
+    p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    show(plan)
+    for k, v in real.items(): print(f"  {k:6s} {v['category']} {v['label']}: {v['measured']} dB")
+    if tie: print(f"  CAB e IR empatam: a diferenca e menor que a variacao da propria gravacao ({rep} dB)")
+    print(f"plano: {p}")
 
 
 def cmd_apply(o):
@@ -377,8 +453,12 @@ def main():
     sp = ap.add_subparsers(dest="c", required=True)
     s = sp.add_parser("analyze"); s.add_argument("source"); s.add_argument("--start", type=float); s.add_argument("--end", type=float)
     s.add_argument("--isolated", action="store_true", help="o arquivo ja e so guitarra")
-    s.add_argument("--amp"); s.add_argument("--cab"); s.add_argument("--drive"); s.add_argument("--reverb", action="store_true"); s.set_defaults(f=cmd_analyze)
+    s.add_argument("--amp"); s.add_argument("--cab"); s.add_argument("--drive"); s.add_argument("--reverb", action="store_true")
+    s.add_argument("--target", default="", help="captador da gravacao: single ponte, humbucker braco, single 2/4, p90..."); s.set_defaults(f=cmd_analyze)
     sp.add_parser("patches").set_defaults(f=cmd_patches); sp.add_parser("backup").set_defaults(f=cmd_backup)
+    sp.add_parser("cabs", help="mede a resposta de todas as caixas e IRs (~4 min, pedaleira parada)").set_defaults(f=cmd_cabs)
+    s = sp.add_parser("match", help="escolhe CAB/IR e EQ por reamp"); s.add_argument("plan"); s.add_argument("--take", required=True)
+    s.add_argument("--prefer", choices=["auto", "cab", "ir"], default="auto"); s.set_defaults(f=cmd_match)
     s = sp.add_parser("apply"); s.add_argument("plan"); s.add_argument("dest"); s.add_argument("name")
     for flag in ("--write", "--overwrite", "--force-firmware"): s.add_argument(flag, action="store_true")
     s.set_defaults(f=cmd_apply)
