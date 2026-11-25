@@ -103,9 +103,11 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <p class="hint">A música começa sozinha depois da contagem e sai pela Ampero. Sem backing, grava o que estiver tocando no computador pela Ampero, ou só a guitarra.</p>
   <div class="form">
     <label for="cd">Contagem</label><input type="range" id="cd" min="0" max="10" value="4"><output></output>
+    <label for="bpm">Andamento (BPM)</label><div class="row"><input type="number" id="bpm" min="30" max="300" step="0.1" placeholder="sem" style="width:96px"><button id="tap" title="Tecla T">Tap tempo</button><select id="beats" aria-label="Batidas da contagem"><option value="4">4 batidas</option><option value="3">3 batidas</option><option value="6">6 batidas</option><option value="8">8 batidas</option></select><button id="bpmx">Limpar</button></div><span></span>
     <label for="secs">Parar em (s)</label><input type="number" id="secs" min="1" max="1800" placeholder="fim da música, ou Parar"><span></span>
     <label for="vol">Volume do PC</label><input type="range" id="vol" min="0" max="1" step=".01" value=".4"><output></output>
   </div>
+  <p class="hint">Com andamento, a contagem vira batidas com clique no fone, e o backing entra logo após a última. Toque em Tap tempo (ou na tecla T) junto com a música. O clique não aparece no vídeo.</p>
   <h2>Enquadramento</h2>
   <div class="form">
     <label for="layout">Formato</label><select id="layout"><option value="crop">Recorte vertical</option><option value="blur">Imagem inteira, fundo desfocado</option><option value="rot-cw">Câmera girada (horário)</option><option value="rot-ccw">Câmera girada (anti-horário)</option></select><span></span>
@@ -123,11 +125,14 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <div class="form">
     <label for="st">Início</label><input type="range" id="st" min="0" step=".1"><output></output>
     <label for="en">Fim</label><input type="range" id="en" min="0" step=".1"><output></output>
-    <label for="g">Guitarra</label><input type="range" id="g" min="-12" max="12" step=".5" value="0"><output></output>
-    <label for="b">Backing</label><input type="range" id="b" min="-18" max="12" step=".5" value="0"><output></output>
+    <label for="g">Guitarra</label><input type="range" id="g" min="-30" max="12" step=".5" value="0"><output></output>
+    <label for="b">Backing</label><input type="range" id="b" min="-30" max="12" step=".5" value="0"><output></output>
     <label for="nudge">Atraso do vídeo</label><input type="range" id="nudge" min="-200" max="200" step="5" value="0"><output></output>
     <label for="title">Título (4 s)</label><input type="text" id="title" maxlength="80"><span></span>
   </div>
+  <p class="row"><button id="mix">Ouvir mixagem</button><button id="bal">Equilibrar sozinho</button><label class="chk"><input type="checkbox" id="solo"> Só guitarra</label></p>
+  <p class="hint">Mexa em Guitarra e Backing enquanto ouve. Toca do Início ao Fim escolhidos (até 2 min), em repetição. O volume geral do vídeo é ajustado depois, sozinho.</p>
+  <p id="clipw" hidden style="border:1px solid var(--rec);border-radius:8px;padding:10px 14px;max-width:65ch"></p>
   <p class="hint">O formato e o recorte são os da aba Gravar.</p>
   <p class="row"><button class="pri" id="render">Gerar vídeo</button><button id="stems">Exportar stems para o Ardour</button></p>
   <h2>Vídeos prontos</h2><div class="list" id="outs"></div>
@@ -194,6 +199,7 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <div class="frame"><div id="stage" class="crop"><canvas id="bg" width="90" height="160"></canvas><canvas id="cam" width="1280" height="720" role="img" aria-label="Câmera ao vivo"></canvas><div id="ttl"></div><div id="safe" hidden><i></i><i></i><i></i></div><video id="vid" controls playsinline></video><div id="count" hidden></div><div id="badge" hidden></div></div></div>
   <div class="row" style="justify-content:space-between"><span class="mut" id="stagelabel">Câmera ao vivo</span><button id="back" hidden>Voltar à câmera</button></div>
   <div class="meters" id="meters"></div>
+  <button id="clipl" hidden style="border-color:var(--rec);color:var(--rec);text-align:left;font-size:13px">Guitarra estourou. Baixe Global › USB Audio › REC LEVEL 1/2 na Ampero. Clique para limpar.</button>
   <button id="rec">Gravar</button>
 </aside>
 <div id="msg" role="status" hidden><span id="msgt"></span><button id="cancel" hidden>Cancelar</button><button id="close" aria-label="Fechar aviso">✕</button></div>
@@ -208,7 +214,7 @@ const go=(p,b)=>post(p,b).catch(e=>say(e.message,1));
 const mmss=s=>s==null?'':`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 
 /* abas */
-function tab(n){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab===n);for(const s of document.querySelectorAll('main section'))s.hidden=s.id!==n;if(n!=='musica'){$('yt').hidden=true;$('yt').src='about:blank'}if(n==='final')loadWave();if(n==='timbre')tsong();else $('tau').pause();history.replaceState(null,'','#'+n)}
+function tab(n){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab===n);for(const s of document.querySelectorAll('main section'))s.hidden=s.id!==n;if(n!=='final')mixstop();if(n!=='musica'){$('yt').hidden=true;$('yt').src='about:blank'}if(n==='final')loadWave();if(n==='timbre')tsong();else $('tau').pause();history.replaceState(null,'','#'+n)}
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>tab(b.dataset.tab);
 
 /* musica */
@@ -259,13 +265,17 @@ for(const [k,n,lo,hi,v] of[['autofocus','Foco automático',0,1,1],['focus','Foco
   const r=el('input',{type:'range',min:lo,max:hi,value:v,id:'c_'+k,step:k==='auto_exposure'?2:1}),o=el('output',{textContent:v});r.oninput=()=>o.textContent=r.value;r.onchange=()=>go('cam',{ctrl:k,value:+r.value});$('cams').append(el('label',{textContent:n,htmlFor:'c_'+k}),r,o)}
 
 /* gravar */
-$('rec').onclick=()=>{if(S.rec!=='idle')return go('rec/stop');live();$('au').pause();$('tau').pause();$('yt').src='about:blank';$('yt').hidden=true;go('rec/start',{track:$('track').value||null,seconds:+$('secs').value||null,countdown:+$('cd').value})};
+$('rec').onclick=()=>{if(S.rec!=='idle')return go('rec/stop');mixstop();live();$('au').pause();$('tau').pause();$('yt').src='about:blank';$('yt').hidden=true;go('rec/start',{track:$('track').value||null,seconds:+$('secs').value||null,countdown:+$('cd').value,bpm:+$('bpm').value||null,beats:+$('beats').value})};
+let taps=[];function tap(){const n=performance.now();if(taps.length&&n-taps.at(-1)>2200)taps=[];taps.push(n);taps=taps.slice(-9);if(taps.length>2){const d=taps.slice(1).map((v,i)=>v-taps[i]).sort((a,b)=>a-b),m=d.length>>1,x=d.length%2?d[m]:(d[m-1]+d[m])/2;$('bpm').value=Math.min(300,Math.max(30,60000/x)).toFixed(1);bpmset()}$('tap').textContent=taps.length<3?'Continue…':'Tap tempo'}
+function bpmset(){$('cd').disabled=!!+$('bpm').value}
+$('tap').onpointerdown=e=>{e.preventDefault();tap()};$('tap').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tap()}};$('bpm').oninput=bpmset;$('bpmx').onclick=()=>{$('bpm').value='';taps=[];$('tap').textContent='Tap tempo';bpmset()};
+addEventListener('keydown',e=>{if((e.key==='t'||e.key==='T')&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!$('gravar').hidden&&!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))tap()});
 
 /* medidores */
 const M={wet:'Guitarra',dry:'Seca',backing:'Backing'},bars={};
 for(const k in M){const i=el('i'),o=el('output',{textContent:'–'});bars[k]=[i,o];$('meters').append(el('span',{textContent:M[k]}),el('div',{className:'bar'},i),o)}
-const hold={};
-function meter(l){for(const k in bars){const v=l[k]??-180;hold[k]=Math.max(v,(hold[k]??-180)-2.5);const x=Math.max(0,Math.min(1,(hold[k]+60)/60));bars[k][0].style.transform=`scaleX(${x})`;bars[k][0].className=hold[k]>-.3?'clip':hold[k]>-6?'hot':'';bars[k][1].textContent=hold[k]>-90?hold[k].toFixed(0)+' dB':'–'}}
+const hold={};$('clipl').onclick=()=>$('clipl').hidden=true;
+function meter(l){if((l.wet??-180)>-.15)$('clipl').hidden=false;for(const k in bars){const v=l[k]??-180;hold[k]=Math.max(v,(hold[k]??-180)-2.5);const x=Math.max(0,Math.min(1,(hold[k]+60)/60));bars[k][0].style.transform=`scaleX(${x})`;bars[k][0].className=hold[k]>-.3?'clip':hold[k]>-6?'hot':'';bars[k][1].textContent=hold[k]>-90?hold[k].toFixed(0)+' dB':'–'}}
 
 /* eventos do servidor */
 const es=new EventSource('/events');let lastRec='idle';
@@ -284,12 +294,22 @@ es.onmessage=async e=>{S=JSON.parse(e.data);meter(S.levels||{});
 es.onerror=()=>es.readyState===2?setTimeout(()=>location.reload(),2000):say('Sem conexão com o guitarreel-ui. Ele ainda está aberto no terminal?',1);
 
 /* finalizar */
-async function loadWave(){const t=$('take').value;if(!t){wv=null;draw();return}if(wv?.t===t){draw();return}try{wv=await post('wave',{take:t});wv.t=t;for(const i of['st','en'])$(i).max=wv.seconds;$('st').value=wv.start;$('en').value=wv.seconds;lab('st');lab('en');draw()}catch(e){say(e.message,1)}}
+async function loadWave(){const t=$('take').value;if(wv?.t!==t)mixstop();if(!t){wv=null;draw();return}if(wv?.t===t){draw();return}try{wv=await post('wave',{take:t});wv.t=t;for(const i of['st','en'])$(i).max=wv.seconds;$('st').value=wv.start;$('en').value=wv.seconds;lab('st');lab('en');draw();$('clipw').hidden=!(wv.clip>.01);$('clipw').textContent=`A guitarra deste take estourou na gravação (${wv.clip.toFixed(1)}% do tempo). Baixar o volume equilibra a mixagem, mas não tira essa distorção. Para os próximos, na Ampero: Global › USB Audio › REC LEVEL 1/2, comece em -12 dB até o medidor ficar abaixo de -6 dB.`}catch(e){say(e.message,1)}}
 function draw(){const c=$('wave'),x=c.getContext('2d'),W=c.width,H=c.height;x.clearRect(0,0,W,H);if(!wv)return;const n=wv.guitar.length;
   const row=(a,y,col)=>{x.fillStyle=col;a.forEach((v,i)=>{const h=Math.max(1,v**.6*H/2*.95);x.fillRect(i*W/n,y-h/2,Math.max(1,W/n-.4),h)})};
   row(wv.guitar,H*.25,'#8fd3c1');row(wv.backing,H*.75,'#6b7683');x.fillStyle='rgb(16 18 20/.75)';const a=$('st').value/wv.seconds*W,z=$('en').value/wv.seconds*W;x.fillRect(0,0,a,H);x.fillRect(z,0,W-z,H)}
+let ac,mx=null;const lin=d=>10**(d/20);
+function mixgain(){if(!mx)return;const t=ac.currentTime+.02;mx.g.gain.setTargetAtTime(lin(wv.base_g+ +$('g').value-6),t,.02);mx.b.gain.setTargetAtTime($('solo').checked?0:lin(wv.base_b+ +$('b').value-6),t,.02)}
+function mixstop(){if(mx){for(const s of mx.s)try{s.stop()}catch{}mx=null}$('mix').textContent='Ouvir mixagem'}
+$('mix').onclick=async()=>{if(mx)return mixstop();if(!wv)return;const a=+$('st').value,z=+$('en').value;if(z<=a)return say('O fim precisa ser depois do início.',1);$('mix').textContent='Carregando…';$('mix').disabled=true;
+  try{ac??=new AudioContext();await ac.resume();const get=async s=>{const r=await fetch(`/stem?take=${encodeURIComponent(wv.t)}&s=${s}&a=${a}&z=${z}`);if(!r.ok)throw Error((await r.json()).error);return ac.decodeAudioData(await r.arrayBuffer())};
+    const bufs=await Promise.all([get('g'),get('b')]),lim=ac.createDynamicsCompressor();lim.threshold.value=-2;lim.ratio.value=20;lim.attack.value=.002;lim.release.value=.06;lim.connect(ac.destination);
+    const n=bufs.map((b,i)=>{const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;s.loop=true;s.connect(g).connect(lim);return[s,g]});mx={s:n.map(x=>x[0]),g:n[0][1],b:n[1][1]};mixgain();const t=ac.currentTime+.1;for(const x of mx.s)x.start(t);$('mix').textContent='Parar'}
+  catch(e){mixstop();say(e.message,1)}finally{$('mix').disabled=false}};
+for(const i of['g','b','solo'])$(i).addEventListener('input',mixgain);for(const i of['st','en'])$(i).addEventListener('change',mixstop);
+$('bal').onclick=()=>{if(!wv||wv.loud_g==null||wv.loud_b==null)return say('Este take não tem guitarra e backing para equilibrar.',1);$('b').value=0;const d=wv.loud_b+wv.base_b+2-(wv.loud_g+wv.base_g);$('g').value=Math.max(-30,Math.min(12,Math.round(d*2)/2));lab('g');lab('b');mixgain();say(`Guitarra em ${$('g').value} dB: 2 dB acima do backing. Ajuste a gosto.`)};
 $('take').onchange=loadWave;for(const i of['st','en'])$(i).addEventListener('input',draw);
-$('render').onclick=()=>{if(+$('en').value<=+$('st').value)return say('O fim precisa ser depois do início.',1);go('render',{take:$('take').value,layout:$('layout').value,crop_x:+$('cropx').value,guitar:+$('g').value,backing:+$('b').value,nudge:+$('nudge').value,start:+$('st').value,end:+$('en').value,title:$('title').value})};
+$('render').onclick=()=>{mixstop();if(+$('en').value<=+$('st').value)return say('O fim precisa ser depois do início.',1);go('render',{take:$('take').value,layout:$('layout').value,crop_x:+$('cropx').value,guitar:+$('g').value,backing:+$('b').value,nudge:+$('nudge').value,start:+$('st').value,end:+$('en').value,title:$('title').value})};
 $('stems').onclick=()=>go('stems',{take:$('take').value});$('cal').onclick=()=>go('calibrate');
 
 /* timbre */

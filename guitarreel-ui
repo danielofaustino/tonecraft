@@ -147,7 +147,7 @@ def claim(**kw):
 
 
 # ---------- gravacao ----------
-def rec_start(track, seconds, countdown):
+def rec_start(track, seconds, countdown, bpm=None, beats=4):
     path = None
     if track: path = safe(gr.TRACKS, track, ".wav")
     claim(rec="preparing", value=0, take=None)
@@ -156,7 +156,7 @@ def rec_start(track, seconds, countdown):
     def work():
         try:
             CAM.take_over(True)
-            t = gr.record(path, seconds, countdown, halt=HALT, on=lambda s, v: STATE.update(rec=s, value=round(v, 1)), on_video=CAM.attach)
+            t = gr.record(path, seconds, countdown, halt=HALT, on=lambda s, v: STATE.update(rec=s, value=round(v, 1)), on_video=CAM.attach, bpm=bpm, beats=beats)
             bump(take=t.name if t else None)
         except (SystemExit, Exception) as e:
             bump(error=str(e))
@@ -262,8 +262,33 @@ def wave(take):
     def peaks(x):
         m = np.abs(x).max(1); return [round(float(v), 4) for v in m[:k * (len(m) // k)].reshape(-1, k).max(1)]
     meta = json.loads((take / "meta.json").read_text()) if (take / "meta.json").exists() else {}
-    return {"seconds": round(len(d) / gr.RATE, 2), "start": meta.get("start_s", 0), "track": Path(meta["track"]).name if meta.get("track") else None,
+    def loud(x):        # nivel de quando esta tocando (nao conta os silencios)
+        h = gr.RATE // 4; r = np.array([np.sqrt((x[i:i + h]**2).mean()) for i in range(0, max(len(x) - h, 1), h)])
+        r = r[r > max(r.max() * .1, 1e-5)]
+        return round(float(gr.db(np.sqrt((r**2).mean()))), 1) if len(r) else None
+    c = gr.cfg()
+    return {"clip": round(100 * gr.clipped(d[:, :2]), 2), "dry_peak": round(float(gr.db(np.abs(d[:, 6]).max())), 1),
+            "loud_g": loud(d[:, :2]), "loud_b": loud(d[:, 8:]), "base_g": c["gain_guitar_db"], "base_b": c["gain_backing_db"],
+            "seconds": round(len(d) / gr.RATE, 2), "start": meta.get("start_s", 0), "track": Path(meta["track"]).name if meta.get("track") else None,
             "guitar": peaks(d[:, :2]), "backing": peaks(d[:, 8:])}
+
+
+def stem_wav(q):
+    """Trecho (ate 2 min) da guitarra ou do backing em WAV 16 bits, com a mesma correcao de latencia do render."""
+    import io, wave as wv
+    take = safe(gr.TAKES, q.get("take", [""])[0]); which = q.get("s", [""])[0]
+    if which not in ("g", "b"): raise Fail("stem invalido")
+    a = num(q.get("a", ["0"])[0], 0, 36000, "inicio"); z = num(q.get("z", ["0"])[0], 0, 36000, "fim")
+    z = min(z, a + 120)
+    sh = int(round(gr.cfg()["rtl_ms"] * gr.RATE / 1000)) if which == "g" else 0
+    n = (take / "audio.f32").stat().st_size // (4 * gr.CH)
+    i, j = min(int(a * gr.RATE) + sh, n), min(int(z * gr.RATE) + sh, n)
+    if j <= i: raise Fail("trecho vazio")
+    d = np.fromfile(take / "audio.f32", "<f4", count=(j - i) * gr.CH, offset=i * gr.CH * 4).reshape(-1, gr.CH)
+    x = (np.clip(d[:, :2] if which == "g" else d[:, 8:], -1, 1) * 32767).astype("<i2")
+    out = io.BytesIO()
+    with wv.open(out, "wb") as w: w.setnchannels(2); w.setsampwidth(2); w.setframerate(gr.RATE); w.writeframes(x.tobytes())
+    return out.getvalue()
 
 
 def library():
@@ -305,7 +330,8 @@ def api(path, b):
         if not re.fullmatch(r"[A-Za-z0-9_-]{11}", b.get("id", "")): raise Fail("video invalido")
         job("Baixando o backing", [ROOT / "guitarreel", "track", f"https://www.youtube.com/watch?v={b['id']}"], lambda o: {"track": Path(o.strip().splitlines()[-1]).name})
     elif path == "rec/start":
-        rec_start(b.get("track"), num(b["seconds"], 1, 1800, "duracao") if b.get("seconds") else None, int(num(b.get("countdown", 4), 0, 15, "contagem")))
+        rec_start(b.get("track"), num(b["seconds"], 1, 1800, "duracao") if b.get("seconds") else None, int(num(b.get("countdown", 4), 0, 15, "contagem")),
+                  num(b["bpm"], 30, 300, "BPM") if b.get("bpm") else None, int(num(b.get("beats", 4), 1, 16, "batidas")))
     elif path == "rec/stop": HALT.set()
     elif path == "job/cancel": job_cancel()
     elif path == "cam":
@@ -318,7 +344,7 @@ def api(path, b):
         if b.get("layout") not in LAYOUTS: raise Fail("layout invalido")
         take = safe(gr.TAKES, b.get("take"))
         cmd = [ROOT / "guitarreel", "render", take, "--layout", b["layout"], "--crop-x", num(b.get("crop_x", .5), 0, 1, "corte"),
-               f"--guitar={num(b.get('guitar', 0), -40, 24, 'guitarra')}", f"--backing={num(b.get('backing', 0), -60, 24, 'backing')}",
+               f"--guitar={num(b.get('guitar', 0), -60, 24, 'guitarra')}", f"--backing={num(b.get('backing', 0), -60, 24, 'backing')}",
                f"--nudge={num(b.get('nudge', 0), -2000, 2000, 'ajuste')}"]
         if b.get("start") is not None: cmd += ["--start", num(b["start"], 0, 36000, "inicio")]
         if b.get("end"): cmd += ["--end", num(b["end"], 0, 36000, "fim")]
@@ -401,6 +427,7 @@ class H(BaseHTTPRequestHandler):
                 self.send_response(200); self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=f"); self.send_header("Cache-Control", "no-store"); self.end_headers()
                 return CAM.stream(self.wfile)
             if u.path == "/events": return self.events()
+            if u.path == "/stem": return self.send(200, stem_wav(parse_qs(u.query)), "audio/wav")
             m = re.fullmatch(r"/media/(out|track)/([^/]+)", unquote(u.path))
             if m: return self.media(safe(gr.OUT if m[1] == "out" else gr.TRACKS, m[2]), "dl" in parse_qs(u.query))
             self.send(404)

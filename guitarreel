@@ -191,7 +191,25 @@ def stop(p):
             p.kill(); p.wait()
 
 
-def record(track=None, seconds=None, countdown=4, tail=2.0, cam=(), halt=None, on=None, on_video=None):
+def count_in(out, bpm, beats, track=None):
+    """Cliques + backing num unico wav: a emenda e exata por amostra, sem depender de quando o player sobe."""
+    import wave
+    step = int(round(RATE * 60 / bpm))
+    x = np.zeros((step * beats, 2), "<i2")
+    t = np.arange(int(.03 * RATE)) / RATE
+    for i in range(beats):
+        c = .25 * np.sin(2 * np.pi * (1500 if i == 0 else 1000) * t) * np.exp(-t * 120)
+        x[i * step:i * step + len(t)] = (c * 32767).astype("<i2")[:, None]
+    with wave.open(str(out), "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(RATE); w.writeframes(x.tobytes())
+        if track:
+            p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(track), "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-"], stdout=subprocess.PIPE)
+            while b := p.stdout.read(1 << 20): w.writeframes(b)
+            if p.wait(): die("nao consegui ler o backing")
+    return step / RATE
+
+
+def record(track=None, seconds=None, countdown=4, tail=2.0, cam=(), halt=None, on=None, on_video=None, bpm=None, beats=4):
     """Grava um take e devolve a pasta. halt: threading.Event que encerra; on(estado, valor): progresso;
     on_video(proc): recebe o ffmpeg com o preview mpjpeg no stdout (precisa ser drenado)."""
     c, on = cfg(), on or (lambda *_: None)
@@ -211,29 +229,36 @@ def record(track=None, seconds=None, countdown=4, tail=2.0, cam=(), halt=None, o
     aud = vid = play = None
     t0 = t_audio = time.time()
     started = False
+    lead = take / "contagem.wav"
     try:
+        step = count_in(lead, bpm, beats, track) if bpm else 1.0
         aud = start_audio(take / "audio.f32", src, snk)
         t_audio = time.time()
         vid = start_video(take / "video.mkv", dev, c["size"], src, snk, preview=on_video is not None)
         if on_video: on_video(vid)
         time.sleep(1.5)
-        for n in range(countdown, 0, -1):
+        if bpm: play = subprocess.Popen(["pw-play", "--target", snk, str(lead)])
+        begin = time.monotonic()
+        for i in range(beats if bpm else countdown):
+            on("countdown", i + 1 if bpm else countdown - i)
+            while (left := begin + (i + 1) * step - time.monotonic()) > 0 and not stopped(): time.sleep(min(left, .05))
             if stopped(): break
-            on("countdown", n); time.sleep(1)
         t0, started = time.time(), not stopped()
+        if bpm and not track: play = None if play.poll() is not None else play      # so os cliques; a gravacao segue sem backing
         end = t0 + seconds if seconds else None
         if started:
-            if track: play = subprocess.Popen(["pw-play", "--target", snk, str(track)])
+            if track and not bpm: play = subprocess.Popen(["pw-play", "--target", snk, str(track)])
             on("recording", 0)
-        while started and not stopped() and (end is None or time.time() < end) and (play is None or play.poll() is None):
+        while started and not stopped() and (end is None or time.time() < end) and (not track or play.poll() is None):
             dead(aud, vid, take); on("recording", time.time() - t0); time.sleep(0.2)
-        if play and not stopped(): time.sleep(tail)
+        if track and play and not stopped(): time.sleep(tail)
     except KeyboardInterrupt:
         print()
     finally:
         on("finishing", 0)
         for p in (play, vid, aud):
             stop(p)
+        lead.unlink(missing_ok=True)
         subprocess.run(["pw-metadata", "-n", "settings", "0", "clock.force-quantum", "0"], capture_output=True)
     if not started:                 # cancelado na contagem: descarta a pasta que acabou de ser criada
         shutil.rmtree(take)
@@ -253,7 +278,7 @@ def cmd_rec(a):
             print("GRAVANDO - Ctrl+C para parar" + (" (para sozinho no fim do backing)" if a.track else
                   ": toque o backing no navegador/mpv pela Ampero"), flush=True)
         shown.add(state)
-    take = record(a.track, a.seconds, a.countdown, a.tail, a.cam, on=on)
+    take = record(a.track, a.seconds, a.countdown, a.tail, a.cam, on=on, bpm=a.bpm, beats=a.beats)
     print("cancelado") if take is None else report(take)
 
 
@@ -268,6 +293,12 @@ def load(take):
     return np.fromfile(f, "<f4", count=n).reshape(-1, CH)
 
 
+def clipped(x):
+    """Fracao de amostras presas no teto (3+ seguidas): estouro na gravacao, que volume nenhum desfaz depois."""
+    h = (np.abs(x) > .985).reshape(len(x), -1).any(1)
+    return float((h[2:] & h[1:-1] & h[:-2]).mean()) if len(h) > 3 else 0.0
+
+
 def db(x):
     return 20 * np.log10(max(float(x), 1e-9))
 
@@ -279,7 +310,8 @@ def report(take):
     print(f"\ntake {take}  ({len(d)/RATE:.1f}s)")
     for label, i in (("guitarra wet (USB 1/2)", (0, 1)), ("guitarra dry (USB 7/8)", (6, 7)), ("backing", (8, 9))):
         pk = db(np.abs(d[:, i]).max()) if len(d) else -180
-        note = "  CLIPOU" if pk > -0.1 else "  sem sinal?" if pk < -60 else ""
+        c = clipped(d[:, i])
+        note = f"  ESTOUROU em {100*c:.1f}% do tempo: baixe REC LEVEL 1/2 na Ampero" if i == (0, 1) and c > 1e-4 else "  CLIPOU" if pk > -0.1 else "  sem sinal?" if pk < -60 else ""
         print(f"  {label:24s} pico {pk:7.1f} dBFS{note}")
     v = video_pts(take / "video.mkv")
     if len(v) > 1:
@@ -401,9 +433,11 @@ def cmd_render(a):
     m = json.loads(re.search(r"\{[^{}]*input_i[^{}]*\}", log).group(0))
     if "inf" in m["input_i"]: die("audio mudo no trecho")
     gain = c["lufs"] - float(m["input_i"])       # ganho fixo: o loudnorm vira dinamico se LRA ou pico passam do alvo
-    ln = f"volume={gain:.2f}dB,aresample=192000,alimiter=limit={10**(-1.5/20):.4f}:attack=2:release=60:level=false"
     over = float(m["input_tp"]) + gain + 1.5
-    if over > 3: print(f"  nota: limitador vai segurar ate {over:.1f} dB de pico")
+    if over > 3:                                # melhor um pouco mais baixo do que esmagado no limitador
+        gain -= over - 3
+        print(f"  nota: {over - 3:.1f} dB abaixo do volume alvo para nao esmagar os picos")
+    ln = f"volume={gain:.2f}dB,aresample=192000,alimiter=limit={10**(-1.5/20):.4f}:attack=2:release=60:level=false"
     out, k = OUT / f"{take.name}-{a.layout}.mp4", 2
     while out.exists():                     # nunca sobrescreve um video pronto
         out, k = OUT / f"{take.name}-{a.layout}-{k}.mp4", k + 1
@@ -475,6 +509,7 @@ def main():
     s = sp.add_parser("track", help="URL do YouTube ou arquivo -> tracks/*.wav"); s.add_argument("source"); s.set_defaults(f=cmd_track)
     s = sp.add_parser("rec", help="grava um take"); s.add_argument("track", nargs="?"); s.add_argument("--seconds", type=float)
     s.add_argument("--countdown", type=int, default=4); s.add_argument("--tail", type=float, default=2.0)
+    s.add_argument("--bpm", type=float, help="contagem em batidas, com clique"); s.add_argument("--beats", type=int, default=4)
     s.add_argument("--cam", nargs="*", metavar="CTRL=VAL", help="ex.: autofocus=0 focus=60"); s.set_defaults(f=cmd_rec)
     s = sp.add_parser("stems", help="exporta wavs alinhados para o Ardour"); s.add_argument("take", nargs="?"); s.set_defaults(f=cmd_stems)
     s = sp.add_parser("render", help="gera o mp4 1080x1920"); s.add_argument("take", nargs="?")
