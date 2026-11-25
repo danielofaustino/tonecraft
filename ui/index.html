@@ -128,13 +128,14 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
     <label for="en">Fim</label><input type="range" id="en" min="0" step=".1"><output></output>
     <label for="g">Guitarra</label><input type="range" id="g" min="-30" max="12" step=".5" value="0"><output></output>
     <label for="b">Backing</label><input type="range" id="b" min="-30" max="12" step=".5" value="0"><output></output>
-    <label for="nudge">Atraso do vídeo</label><input type="range" id="nudge" min="-200" max="200" step="5" value="0"><output></output>
+    <label for="nudge">Atraso do vídeo</label><input type="range" id="nudge" min="-500" max="500" step="10" value="0"><output></output>
     <label for="title">Título (4 s)</label><input type="text" id="title" maxlength="80"><span></span>
   </div>
   <p class="row"><button id="mix">Ouvir mixagem</button><button id="bal">Equilibrar sozinho</button><label class="chk"><input type="checkbox" id="solo"> Só guitarra</label></p>
   <p class="hint">Mexa em Guitarra e Backing enquanto ouve. Toca do Início ao Fim escolhidos (até 2 min), em repetição. O volume geral do vídeo é ajustado depois, sozinho.</p>
   <p id="clipw" hidden style="border:1px solid var(--rec);border-radius:8px;padding:10px 14px;max-width:65ch"></p>
-  <p class="hint">O formato e o recorte são os da aba Gravar.</p>
+  <p class="hint">O formato e o recorte são os da aba Gravar. O sincronismo é automático; se na prévia a imagem vier depois do som (palhetada atrasada), puxe o Atraso para a esquerda.</p>
+  <p class="row"><button id="prev">Prévia rápida (30 s do Início)</button><button id="savesync" hidden>Usar este atraso em todos os vídeos</button></p>
   <p class="row"><button class="pri" id="render">Gerar vídeo</button><button id="stems">Exportar stems para o Ardour</button></p>
   <h2>Vídeos prontos</h2><div class="list" id="outs"></div>
   <h2>Latência</h2>
@@ -283,13 +284,13 @@ const es=new EventSource('/events');let lastRec='idle';
 es.onmessage=async e=>{S=JSON.parse(e.data);meter(S.levels||{});
   const r=S.rec,run=r!=='idle';$('count').hidden=r!=='countdown';$('count').textContent=S.value;$('badge').hidden=r!=='recording';$('badge').textContent='REC '+mmss(S.value);
   $('rec').textContent={idle:'Gravar',preparing:'Preparando…',countdown:'Cancelar',recording:'Parar',finishing:'Salvando…'}[r]||r;$('rec').className=run?'stop':'';$('rec').disabled=r==='preparing'||r==='finishing'||!!S.job;
-  for(const b of['render','stems','cal','analyze','sim','write','cabs','match'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs)$('match').disabled=true;
+  for(const b of['prev','render','stems','cal','analyze','sim','write','cabs','match'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs)$('match').disabled=true;
   $('cancel').hidden=!(S.job&&S.cancellable);$('paused').hidden=!S.paused;if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');
   if(S.rev!==rev){const first=rev<0;rev=S.rev;
     if(S.job)say(S.job+'…');else if(S.error)say(S.error,1);else if(S.job_error){const full=/(A\d+-\d) tem conteudo/.exec(S.job_error);if(full){$('odest').textContent=full[1];$('over').hidden=false;tlog('');say(full[1]+' já tem um patch: veja as opções abaixo do destino.');$('over').scrollIntoView({block:'center'})}else{say(S.job_error.replace(/^erro: /,''),1);tlog(S.job_error)}}
     if(!S.job&&!run){const o=S.job_result?.out||{};await refresh({track:o.track,tone:o.tone,take:!first&&S.take||undefined}).catch(()=>{});
       if(!first&&lastRec!=='idle'&&S.take){tab('final')}
-      if(!first&&S.job_result?.cancelled)say('Cancelado.');else if(!first&&S.job_result){if(o.track){say('Backing pronto.');tab('gravar')}else if(o.tone){say('Análise concluída.');tlog(o.log)}else if(o.video){say('Vídeo pronto.');play(o.video)}else{say(S.job_result.label+': concluído.');tlog(typeof o==='string'?o:'')}}}
+      if(!first&&S.job_result?.cancelled)say('Cancelado.');else if(!first&&S.job_result){if(o.track){say('Backing pronto.');tab('gravar')}else if(o.tone){say('Análise concluída.');tlog(o.log)}else if(o.preview){play2(o.preview);say('Prévia pronta. Confira a mão na corda contra o som.');tlog(o.log)}else if(o.video){say('Vídeo pronto.');play(o.video)}else{say(S.job_result.label+': concluído.');tlog(typeof o==='string'?o:'')}}}
     lastRec=r}
   else if(r!=='idle')lastRec=r};
 es.onerror=()=>es.readyState===2?setTimeout(()=>location.reload(),2000):say('Sem conexão com o guitarreel-ui. Ele ainda está aberto no terminal?',1);
@@ -310,6 +311,10 @@ $('mix').onclick=async()=>{if(mx)return mixstop();if(!wv)return;const a=+$('st')
 for(const i of['g','b','solo'])$(i).addEventListener('input',mixgain);for(const i of['st','en'])$(i).addEventListener('change',mixstop);
 $('bal').onclick=()=>{if(!wv||wv.loud_g==null||wv.loud_b==null)return say('Este take não tem guitarra e backing para equilibrar.',1);$('b').value=0;const d=wv.loud_b+wv.base_b+2-(wv.loud_g+wv.base_g);$('g').value=Math.max(-30,Math.min(12,Math.round(d*2)/2));lab('g');lab('b');mixgain();say(`Guitarra em ${$('g').value} dB: 2 dB acima do backing. Ajuste a gosto.`)};
 $('take').onchange=loadWave;for(const i of['st','en'])$(i).addEventListener('input',draw);
+function play2(t){$('stage').classList.add('result');$('vid').src=`/preview.mp4?take=${encodeURIComponent(t)}&${Date.now()}`;$('vid').play().catch(()=>{});$('stagelabel').textContent='Prévia (baixa resolução)';$('back').hidden=false;$('savesync').hidden=!+$('nudge').value}
+const ropts=()=>({take:$('take').value,layout:$('layout').value,crop_x:+$('cropx').value,guitar:+$('g').value,backing:+$('b').value,nudge:+$('nudge').value,start:+$('st').value,end:+$('en').value,title:$('title').value});
+$('prev').onclick=()=>{mixstop();go('render',{...ropts(),preview:true})};
+$('savesync').onclick=async()=>{try{await post('camera/offset',{add:+$('nudge').value});$('nudge').value=0;lab('nudge');$('savesync').hidden=true;await refresh();say('Atraso guardado: vale para os próximos vídeos.')}catch(e){say(e.message,1)}};
 $('render').onclick=()=>{mixstop();if(+$('en').value<=+$('st').value)return say('O fim precisa ser depois do início.',1);go('render',{take:$('take').value,layout:$('layout').value,crop_x:+$('cropx').value,guitar:+$('g').value,backing:+$('b').value,nudge:+$('nudge').value,start:+$('st').value,end:+$('en').value,title:$('title').value})};
 $('stems').onclick=()=>go('stems',{take:$('take').value});$('cal').onclick=()=>go('calibrate');
 
