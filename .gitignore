@@ -1,0 +1,18 @@
+# nunca publicar: audio de terceiros, gravacoes, presets da pedaleira, config local
+.venv/
+__pycache__/
+tracks/
+takes/
+tones/
+out/
+backups/
+config.json
+*.wav
+*.mp4
+*.mkv
+*.f32
+*.bin
+*.prst
+*.nam
+*.namb
+*.clo

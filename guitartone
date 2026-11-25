@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""guitartone - musica do YouTube -> stem de guitarra -> estimativa de timbre -> patch da Ampero II Stage.
+
+  guitartone analyze URL|arquivo [--start s --end s]   separa a guitarra, mede e grava tones/<nome>/plan.json
+  guitartone patches                                    lista os 300 patches (so leitura)
+  guitartone backup                                     salva todos os patches em backups/ (so leitura)
+  guitartone apply tones/<nome>/plan.json A60-1 NOME    mostra o que faria; com --write grava na pedaleira
+
+Protocolo: github.com/jpfaria/hotone-ampero-2 (MIT, firmware V1.7.0). Separacao: Demucs htdemucs_6s.
+"""
+import argparse, contextlib, io, json, os, re, select, subprocess, sys, time
+from datetime import datetime
+from pathlib import Path
+
+_VENV = Path(__file__).resolve().parent / ".venv"
+if _VENV.exists() and Path(sys.prefix).resolve() != _VENV.resolve():
+    os.execv(_VENV / "bin/python", [str(_VENV / "bin/python"), *sys.argv])
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent
+TONES, BACKUPS = ROOT / "tones", ROOT / "backups"
+SR = 44100
+DELAY_DOMINANCE = 1.7   # falsos medidos ate 1.67; ecos reais 1.70-3.4 (tests/validate_estimator.py)
+KNOWN_FW = "V1.7.0"
+BANDS = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+
+# classe de ganho -> (amp, knobs, cab). Ponto de partida por familia; troque com --amp/--cab (nome real: "jcm800").
+RIGS = {
+    "clean":  ("Black Deluxe", {"Volume": 25}, "Black Dlx 1x12 A"),
+    "crunch": ("Marshell 45", {"Volume": 60}, "UK Green 4x12"),
+    "drive":  ("Marshell 800", {"Gain": 60}, "UK Green 4x12"),   # hi-gain moderno: --amp "Rector Dual M" --cab "Rector 4x12 A"
+}
+
+
+def die(m):
+    sys.exit(f"erro: {m}")
+
+
+# ---------- analise ----------
+def fetch(source):
+    if Path(source).exists():
+        return Path(source), Path(source).stem
+    (ROOT / "tracks").mkdir(exist_ok=True)
+    r = subprocess.run([str(ROOT / ".venv/bin/yt-dlp"), "--js-runtimes", "node", "--no-playlist", "-q", "--no-warnings", "-x", "--audio-format", "wav",
+                        "--restrict-filenames", "--print", "after_move:filepath", "-o",
+                        str(ROOT / "tracks" / "%(title).80B.%(ext)s"), "--", source], capture_output=True, text=True)
+    if r.returncode: die(r.stderr[-600:])
+    p = Path(r.stdout.strip().splitlines()[-1])
+    return p, p.stem
+
+
+def decode(path, start=None, end=None):
+    cmd = ["ffmpeg", "-v", "error"]
+    if start: cmd += ["-ss", str(start)]
+    if end: cmd += ["-to", str(end)]
+    raw = subprocess.run(cmd + ["-i", str(path), "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, "<f4").reshape(-1, 2).T.copy()
+
+
+def separate(x):
+    """(2, n) -> stem de guitarra (2, n) e quanto da energia da mix ele representa."""
+    import torch
+    from demucs.api import Separator
+    torch.set_num_threads(os.cpu_count() or 4)
+    sep = Separator(model="htdemucs_6s", device="cpu", progress=True)
+    _, stems = sep.separate_tensor(torch.from_numpy(x), SR)
+    return stems["guitar"].numpy(), {k: float((v**2).mean()) for k, v in stems.items()}
+
+
+def frames(m, n, hop):
+    i = np.arange(0, max(len(m) - n, 1), hop)
+    return np.stack([m[k:k + n] for k in i if k + n <= len(m)])
+
+
+def analyze(stereo):
+    m = stereo.mean(0)
+    peak = np.abs(m).max()
+    if peak < 1e-3: die("stem de guitarra vazio: a musica (ou o trecho) nao tem guitarra audivel")
+    m = m / peak
+    f = frames(m, 4096, 1024)
+    rms = np.sqrt((f**2).mean(1))
+    act = rms > max(0.03, np.percentile(rms, 90) * 0.15)
+    if act.sum() < 20: die("pouca guitarra no trecho; escolha outro com --start/--end")
+    S = np.abs(np.fft.rfft(f[act] * np.hanning(4096), axis=1))**2
+    fr = np.fft.rfftfreq(4096, 1 / SR)
+    P = S.mean(0)
+    bands = np.array([10 * np.log10(P[(fr >= c / 2**.5) & (fr < c * 2**.5)].sum() + 1e-12) for c in BANDS])
+    bands -= bands[5]
+    # distorcao: fator de crista curto (saturacao achata), e energia 1.5-5k vs 100-800 (harmonicos)
+    crest = float(np.median(20 * np.log10(np.abs(f[act]).max(1) / rms[act])))
+    ratio = S[:, (fr > 1500) & (fr < 5000)].sum(1) / (S[:, (fr > 80) & (fr < 800)].sum(1) + 1e-12)
+    harm = float(np.median(10 * np.log10(ratio + 1e-9)))
+    # sustain: compressao faz o nivel variar pouco enquanto toca
+    spread = float(np.percentile(20 * np.log10(rms[act]), 90) - np.percentile(20 * np.log10(rms[act]), 20))
+    # harmonicos NAO entram no score: em guitarra brilhante confundem com ganho (tests/validate_estimator.py).
+    # Limiares ajustados em guitarra sintetica; nao calibrados com gravacoes reais.
+    score = float(np.clip((11.5 - crest) / 7, 0, 1) * .5 + np.clip((8 - spread) / 7, 0, 1) * .5)
+    gain = "clean" if score < .4 else "crunch" if score < .68 else "drive"
+    edge = min(abs(score - t) for t in (.4, .68))
+    d_ms, d_q = find_delay(m)
+    lr = float(np.corrcoef(stereo[0], stereo[1])[0, 1]) if stereo[0].std() and stereo[1].std() else 1.0
+    return {"gain": gain, "gain_score": round(score, 3), "gain_confidence": "alta" if edge > .07 else "baixa (perto do limite)",
+            "crest_db": round(crest, 1), "harmonics_db": round(harm, 1), "level_spread_db": round(spread, 1),
+            "bands_db_rel_1k": [round(float(b), 1) for b in bands], "delay_ms": d_ms, "delay_strength": d_q,
+            "stereo_correlation": round(lr, 2), "active_seconds": round(float(act.sum() * 1024 / SR), 1)}
+
+
+def find_delay(m):
+    """Eco = copia coerente de fase. Media do autoespectro branqueado em janelas longas (ritmo tocado nao e coerente)."""
+    n = 1 << 17
+    acc = 0
+    for k in range(0, len(m) - n, n // 2):
+        X = np.abs(np.fft.rfft(m[k:k + n] * np.hanning(n), 2 * n))**2
+        sm = np.convolve(X, np.ones(401) / 401, "same")
+        acc = acc + np.fft.irfft(X / (sm + 1e-9 * X.max()))
+    if np.isscalar(acc): return None, 0.0
+    lo, hi = int(.12 * SR), int(1.0 * SR)      # abaixo de 120 ms confunde com multiplos do periodo da nota
+    seg = acc[lo:hi]
+    z = (seg - np.median(seg)) / (1.4826 * np.median(np.abs(seg - np.median(seg))) + 1e-12)
+    i = int(np.argmax(z))
+    # dominancia: eco = um pico destacado (e seus multiplos); notas = muitos picos parecidos
+    lag = np.arange(lo, hi); d = lo + i; w = int(.005 * SR)
+    other = np.abs(lag - d * np.maximum(np.round(lag / d), 1)) > w
+    q = round(float(z[i] / z[other].max()), 2)
+    return (round(d * 1000 / SR, 1) if q > DELAY_DOMINANCE else None), q
+
+
+# ---------- plano ----------
+def catalog():
+    from ampero2.catalog import Catalog
+    return Catalog.load()
+
+
+def pick_model(cat, category, name):
+    """Aceita nome do catalogo ou nome real do equipamento ("Marshall JCM800")."""
+    for m in cat.category(category).models:
+        if m.name.lower() == name.lower(): return m
+    from ampero2 import cli
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): cli.main(["ampero2", "resolve", category, name, "--json"])
+    for line in reversed(buf.getvalue().splitlines()):
+        if line.startswith("["):
+            c = json.loads(line)
+            if c: return cat.find(category, c[0]["name"])
+    die(f"{name!r} nao existe em {category}")
+
+
+def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False):
+    cat = catalog()
+    r_amp, r_kn, r_cab = RIGS[a["gain"]]
+    blocks = []
+
+    def add(c, n, kn, why):
+        m = pick_model(cat, c, n)
+        idx = {p.name: p for p in m.params}
+        knobs = []
+        for k, v in kn.items():
+            if k not in idx: continue
+            lo, hi = float(idx[k].min), float(idx[k].max)
+            knobs.append({"index": idx[k].index, "name": k, "value": float(np.clip(v, lo, hi))})
+        blocks.append({"slot": len(blocks), "category": c, "model": m.name, "based_on": (m.based_on or "").strip(), "knobs": knobs, "why": why})
+
+    if a["gain"] == "drive":
+        add("DYN", "AI Gate", {"Threshold": 30}, "gate: ganho alto")
+    if drive: add("DRV", drive, {}, "pedido por --drive")
+    add("AMP", amp or r_amp, r_kn if not amp else {}, f"ganho estimado '{a['gain']}' (score {a['gain_score']}, confianca {a['gain_confidence']})" if not amp else "pedido por --amp")
+    add("CAB", cab or r_cab, {}, "par do amp" if not cab else "pedido por --cab")
+    add("EQ", "Graphic EQ", {}, "zerado: so da para casar o EQ ouvindo a saida da pedaleira (reamp)")
+    if a["delay_ms"]:
+        add("DLY", "Digital Delay S", {"Time": round(a["delay_ms"]), "Mix": 20}, f"eco coerente em {a['delay_ms']} ms (forca {a['delay_strength']})")
+    if reverb: add("RVB", "Small Plate", {}, "pedido por --reverb")
+    return {"name": name, "analysis": a, "blocks": blocks,
+            "nao_estimado": ["modulacao (chorus/phaser/flanger)", "wah", "reverb", "microfone/IR exato", "captador e afinacao"]}
+
+
+def show(plan):
+    a = plan["analysis"]
+    print(f"\n{plan['name']}: ganho {a['gain']} (score {a['gain_score']}, {a['gain_confidence']}); "
+          f"delay {a['delay_ms'] or 'nao detectado'}; {a['active_seconds']}s de guitarra; estereo {a['stereo_correlation']}")
+    for b in plan["blocks"]:
+        print(f"  A{b['slot']+1:<2d} {b['category']:4s} {b['model']:18s} {', '.join(f'{k['name']}={k['value']:g}' for k in b['knobs']):26s} {b['why']}")
+    print("  nao estimado: " + ", ".join(plan["nao_estimado"]))
+
+
+def cmd_analyze(o):
+    src, name = fetch(o.source)
+    d = TONES / re.sub(r"[^\w.-]+", "_", name)
+    d.mkdir(parents=True, exist_ok=True)
+    x = decode(src, o.start, o.end)
+    energy = None
+    if o.isolated:
+        g = x
+    else:
+        print(f"separando guitarra ({x.shape[1]/SR:.0f}s de audio, CPU: alguns minutos)...", flush=True)
+        g, energy = separate(x)
+        import soundfile as sf
+        sf.write(d / "guitarra.wav", g.T, SR, subtype="PCM_24")
+        print(f"  stem: {d/'guitarra.wav'}  <- OUCA antes de confiar na analise")
+    a = analyze(g)
+    if energy:
+        a["guitar_share_db"] = round(10 * np.log10(energy["guitar"] / sum(energy.values()) + 1e-12), 1)
+    plan = build_plan(name, a, o.amp, o.cab, o.drive, o.reverb)
+    (d / "plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    show(plan)
+    print(f"plano: {d/'plan.json'}")
+
+
+# ---------- pedaleira ----------
+class RawAmpero:
+    """Mesmo contrato de ampero2.device.Ampero, sobre o rawmidi do kernel (sem python-rtmidi)."""
+    def __init__(self, *_):
+        card = next((p.parent.name for p in Path("/proc/asound").glob("card*/midi0")
+                     if "Ampero II Stage MIDI" in p.read_text()[:60]), None)
+        if not card: die("Ampero II Stage MIDI nao encontrada")
+        self.fd = os.open(f"/dev/snd/midiC{card[4:]}D0", os.O_RDWR | os.O_NONBLOCK)
+        self.buf = b""
+
+    def __enter__(self): return self
+    def __exit__(self, *_): self.close()
+
+    def close(self):
+        time.sleep(0.15)        # da tempo do firmware consumir antes do proximo comando
+        os.close(self.fd)
+
+    def send(self, frame):
+        while frame:
+            select.select([], [self.fd], [], 2)
+            frame = frame[os.write(self.fd, frame):]
+        time.sleep(0.03)
+
+    def receive(self, timeout=1.0):
+        from ampero2.protocol import parse_frame
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            e = self.buf.find(b"\xf7")
+            if e >= 0:
+                s, self.buf = self.buf[:e + 1], self.buf[e + 1:]
+                b = s.rfind(b"\xf0")
+                try: return parse_frame(bytes(c for c in s[b:] if c < 0xF8 ))
+                except (ValueError, IndexError): continue
+            if select.select([self.fd], [], [], max(end - time.monotonic(), 0))[0]:
+                self.buf += os.read(self.fd, 4096)
+        return None
+
+
+def amp_setup():
+    from ampero2 import cli, device
+    for n in ("drain", "request", "send_frames", "request_dump"):
+        setattr(RawAmpero, n, getattr(device.Ampero, n))
+    cli.Ampero = RawAmpero
+    return cli
+
+
+def amp(*args):
+    """Roda um comando do CLI ampero2 com o transporte rawmidi; devolve a saida."""
+    cli = amp_setup()
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = cli.main(["ampero2", *map(str, args)])
+    if rc: die(f"ampero2 {' '.join(map(str, args))}: codigo {rc} {buf.getvalue()}")
+    return buf.getvalue()
+
+
+def firmware():
+    """Consulta direta: `inventory` pede a lista de NAMs, que firmware < 1.7.0 nao responde."""
+    from ampero2 import patch, protocol
+    amp_setup()
+    with RawAmpero() as d:
+        return patch.firmware_version(patch.decode_reply(d.request_dump(protocol.msg_query_inventory("firmware"))))
+
+
+def cmd_patches(_): print(amp("patches"), end="")
+
+
+IMAGE_SIZE = 7705
+
+
+def read_patch(label, tries=4):
+    """Imagem validada (tamanho e indice). Ler SELECIONA o patch na pedaleira; respostas atrasadas sao descartadas."""
+    from ampero2 import patch, protocol
+    amp_setup()
+    want = protocol.patch_index(label)
+    for _ in range(tries):
+        try:
+            with RawAmpero() as d:
+                raw = patch.decode_reply(d.request_dump(protocol.msg_get_patch(want)))
+            if len(raw) == IMAGE_SIZE and patch.parse_header(raw).index == want:
+                return raw
+        except (TimeoutError, ValueError, RuntimeError):
+            pass
+        time.sleep(0.6)
+    die(f"leitura de {label} nao validou em {tries} tentativas")
+
+
+def current_label():
+    import struct
+    from ampero2 import protocol
+    return protocol.patch_label(struct.unpack("<I", bytes.fromhex(amp("global", 9)))[0])
+
+
+def is_blank(raw):
+    """Vazio pelo CONTEUDO: nenhum bloco nos 12 slots. O nome "Empty" nao garante nada."""
+    from ampero2 import patch
+    return all(c is None for c in patch.parse_image(raw).slot_codes)
+
+
+def cmd_backup(_):
+    from ampero2 import patch
+    d = BACKUPS / datetime.now().strftime("%Y%m%d-%H%M%S"); d.mkdir(parents=True)
+    start, listing, blank, odd = current_label(), amp("patches"), [], []
+    (d / "patches.txt").write_text(listing)
+    try:
+        for line in listing.splitlines():
+            label, _, name = line.partition(" ")
+            raw = read_patch(label)
+            (d / f"{label}.bin").write_bytes(raw)
+            if is_blank(raw): blank.append(label)
+            elif name.strip() == "Empty": odd.append(label)
+            if patch.parse_header(raw).name.strip() != name.strip(): print(f"  aviso {label}: {name.strip()!r} x {patch.parse_header(raw).name!r}")
+    finally:
+        read_patch(start)
+    (d / "resumo.json").write_text(json.dumps({"vazios": blank, "chamados_Empty_mas_com_conteudo": odd}, indent=1))
+    print(f"{len(list(d.glob('*.bin')))} patches em {d}; vazios de verdade: {len(blank)}; 'Empty' com conteudo: {len(odd)}; de volta em {current_label()}")
+
+
+def cmd_apply(o):
+    plan = json.loads(Path(o.plan).read_text())
+    show(plan)
+    blocks = {b["slot"]: b for b in plan["blocks"]}
+    seq = [["load", o.dest], ["scene", 1]]
+    seq += [["model", s, b["category"], b["model"]] for s, b in blocks.items()]
+    seq += [["model", s, "none"] for s in range(12) if s not in blocks]
+    seq += [["param", s, k["index"], f"{k['value']:g}"] for s, b in blocks.items() for k in b["knobs"]]
+    seq += [["powers", 1, *[int(s in blocks) for s in range(12)]], ["save", o.dest, o.name[:16]]]
+    if not o.write:
+        print("\nDRY-RUN (nada enviado). Comandos:")
+        for c in seq: print("  ampero2", *c)
+        return
+    fw = firmware()
+    if fw != KNOWN_FW and not o.force_firmware:
+        die(f"firmware {fw}; o protocolo foi mapeado na {KNOWN_FW}. Atualize ou use --force-firmware por sua conta")
+    start = current_label()
+    raw = read_patch(o.dest)                      # valida e seleciona o destino
+    BACKUPS.mkdir(exist_ok=True)
+    bk = BACKUPS / f"{o.dest}-{datetime.now():%Y%m%d-%H%M%S}.bin"
+    bk.write_bytes(raw); print(f"backup: {bk}")
+    if not is_blank(raw) and not o.overwrite:
+        read_patch(start)
+        die(f"{o.dest} tem conteudo (mesmo que se chame 'Empty'); escolha outro ou use --overwrite")
+    time.sleep(0.5)
+    if is_blank(raw):           # slot ja vazio: nao manda "model N none" a toa
+        seq = [c for c in seq if c[-1] != "none"]
+    for c in seq:
+        if c[0] != "load": amp(*c)      # read_patch ja selecionou o destino
+    time.sleep(0.5)
+    if o.dest != start: read_patch(start)        # sai e volta: prova que ficou na memoria, nao so no buffer
+    from ampero2 import patch
+    cat, img, bad = catalog(), patch.parse_image(read_patch(o.dest)), []
+    for s, code in enumerate(img.slot_codes):
+        want = blocks.get(s)
+        got = cat.by_code(code) if code is not None else None
+        if (got and (got.category, got.name)) != (want and (want["category"], want["model"])):
+            bad.append(f"slot {s}: {got and got.name} em vez de {want and want['model']}"); continue
+        for k in want["knobs"] if want else ():
+            v = img.param(0, s, k["index"])
+            if abs(v - k["value"]) > 0.5: bad.append(f"{want['model']}.{k['name']}: {v:g} em vez de {k['value']:g}")
+    if img.header.name.strip() != o.name[:16]: bad.append(f"nome {img.header.name!r}")
+    print(amp("show", o.dest))
+    if bad: die("leitura de volta nao bate: " + "; ".join(bad))
+    print(f"gravado e conferido em {o.dest} ({o.name[:16]})")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="guitartone", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp = ap.add_subparsers(dest="c", required=True)
+    s = sp.add_parser("analyze"); s.add_argument("source"); s.add_argument("--start", type=float); s.add_argument("--end", type=float)
+    s.add_argument("--isolated", action="store_true", help="o arquivo ja e so guitarra")
+    s.add_argument("--amp"); s.add_argument("--cab"); s.add_argument("--drive"); s.add_argument("--reverb", action="store_true"); s.set_defaults(f=cmd_analyze)
+    sp.add_parser("patches").set_defaults(f=cmd_patches); sp.add_parser("backup").set_defaults(f=cmd_backup)
+    s = sp.add_parser("apply"); s.add_argument("plan"); s.add_argument("dest"); s.add_argument("name")
+    for flag in ("--write", "--overwrite", "--force-firmware"): s.add_argument(flag, action="store_true")
+    s.set_defaults(f=cmd_apply)
+    o = ap.parse_args(); o.f(o)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""guitarreel - grava guitarra (Ampero II Stage) + backing track + webcam e gera video vertical.
+
+Cola entre ferramentas que ja existem: PipeWire (audio), ffmpeg (video), yt-dlp (backing), Ardour (mix).
+"""
+import argparse, fcntl, json, os, re, signal, struct, subprocess, sys, time
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent
+TRACKS, TAKES, OUT = ROOT / "tracks", ROOT / "takes", ROOT / "out"
+CONFIG = ROOT / "config.json"
+DEFAULTS = {
+    "camera": "046d:0821",      # vendor:product USB da webcam
+    "size": "1920x1080",
+    "quantum": 256,             # 256 @ 48 kHz = 5.3 ms
+    "rtl_ms": 0.0,              # latencia ida+volta; preencha com `guitarreel calibrate`
+    "video_offset_ms": 0.0,     # >0 atrasa o video em relacao ao audio
+    "gain_guitar_db": 0.0, "gain_backing_db": -6.0, "lufs": -14.0,
+}
+RATE, CH = 48000, 10            # 8 canais da Ampero + 2 do backing
+# USB 1..8 -> nome da porta. No perfil 7.1 o PipeWire NAO usa a ordem fisica (medido nesta maquina).
+SURROUND = ["FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR"]
+
+
+def cfg():
+    return DEFAULTS | (json.loads(CONFIG.read_text()) if CONFIG.exists() else {})
+
+
+def die(msg):
+    sys.exit(f"erro: {msg}")
+
+
+def run(*cmd, **kw):
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+    if r.returncode:
+        die(f"{cmd[0]}: {(r.stderr or r.stdout).strip()[-800:]}")
+    return r.stdout
+
+
+# ---------- dispositivos ----------
+def ampero_nodes():
+    src = snk = None
+    for o in json.loads(run("pw-dump")):
+        p = (o.get("info") or {}).get("props") or {}
+        n = p.get("node.name", "")
+        if "Ampero" in n and p.get("media.class") == "Audio/Source": src = n
+        if "Ampero" in n and p.get("media.class") == "Audio/Sink": snk = n
+    if not (src and snk):
+        die("Ampero nao encontrada no PipeWire (cabo USB? pedaleira ligada?)")
+    return src, snk
+
+
+def port_names(src):
+    return [f"AUX{i}" for i in range(8)] if "pro-audio" in src else SURROUND
+
+
+def find_camera(usb_id):
+    for d in sorted(Path("/sys/class/video4linux").iterdir(), key=lambda p: int(p.name[5:])):
+        usb = (d / "device").resolve().parent
+        try:
+            got = f"{(usb/'idVendor').read_text().strip()}:{(usb/'idProduct').read_text().strip()}"
+        except OSError:
+            continue
+        if got == usb_id and (d / "index").read_text().strip() == "0":
+            return f"/dev/{d.name}"
+    die(f"webcam {usb_id} nao encontrada (veja `lsusb` e ajuste config.json)")
+
+
+CTRL = {"exposure_dynamic_framerate": 0x9A0903, "power_line": 0x980918, "autofocus": 0x9A090C,
+        "focus": 0x9A090A, "auto_exposure": 0x9A0901, "exposure": 0x9A0902, "gain": 0x980913,
+        "wb_auto": 0x98090C, "wb": 0x98091A, "zoom": 0x9A090D}
+
+
+def set_ctrl(dev, **values):
+    fd = os.open(dev, os.O_RDWR)
+    try:
+        for k, v in values.items():
+            try:
+                fcntl.ioctl(fd, 0xC008561C, bytearray(struct.pack("Ii", CTRL[k], v)))  # VIDIOC_S_CTRL
+            except OSError as e:
+                print(f"  aviso: {k}={v} recusado pela camera ({e.strerror})")
+    finally:
+        os.close(fd)
+
+
+# ---------- comandos ----------
+def cmd_doctor(_):
+    c = cfg()
+    src, snk = ampero_nodes()
+    print(f"Ampero   entrada {src}\n         saida   {snk}")
+    print("         perfil  " + ("pro-audio (ideal)" if "pro-audio" in src else "surround 7.1 (ok: canais remapeados)"))
+    print(f"Webcam   {find_camera(c['camera'])}  {c['size']}")
+    midi = run("amidi", "-l")
+    print("MIDI USB " + ("ok" if "Ampero" in midi else "NAO encontrado"))
+    free = os.statvfs(ROOT)
+    print(f"Disco    {free.f_bavail*free.f_frsize/1e9:.0f} GB livres (~0.5 GB por minuto de take)")
+    print(f"Latencia rtl_ms={c['rtl_ms']}" + ("  <- rode `guitarreel calibrate`" if not c["rtl_ms"] else ""))
+
+
+def cmd_track(a):
+    TRACKS.mkdir(exist_ok=True)
+    if Path(a.source).exists():
+        out = TRACKS / (Path(a.source).stem + ".wav")
+        run("ffmpeg", "-v", "error", "-y", "-i", a.source, "-vn", "-ar", RATE, "-ac", 2, out)
+    else:
+        tpl = str(TRACKS / "%(title).80B.%(ext)s")
+        path = run(ROOT / ".venv/bin/yt-dlp", "--js-runtimes", "node", "--no-playlist", "-q", "-x", "--audio-format", "wav", "--restrict-filenames",
+                   "--postprocessor-args", f"ExtractAudio:-ar {RATE} -ac 2",
+                   "--print", "after_move:filepath", "-o", tpl, "--", a.source).strip().splitlines()[-1]
+        out = Path(path)
+    print(out)
+
+
+def link_capture(node, src, snk):
+    names = port_names(src)
+    pairs = [(f"{src}:capture_{n}", f"{node}:input_AUX{i}") for i, n in enumerate(names)]
+    pairs += [(f"{snk}:monitor_{n}", f"{node}:input_AUX{8+i}") for i, n in enumerate(names[:2])]
+    for o, i in pairs:
+        run("pw-link", o, i)
+
+
+def wait_ports(node, proc):
+    for _ in range(60):
+        if f"{node}:input_AUX9" in run("pw-link", "-i"):
+            return
+        if proc.poll() is not None:
+            break
+        time.sleep(0.05)
+    die("pw-record nao subiu")
+
+
+def start_audio(raw, src, snk):
+    node = f"guitarreel-{os.getpid()}"
+    p = subprocess.Popen(
+        ["pw-record", "--raw", "-P", f"{{ node.name={node} node.autoconnect=false }}", "--rate", str(RATE),
+         "--channels", str(CH), "--channel-map", ",".join(f"AUX{i}" for i in range(CH)), "--format", "f32", str(raw)],
+        stderr=subprocess.DEVNULL)
+    try:
+        wait_ports(node, p)
+        link_capture(node, src, snk)
+    except SystemExit:
+        stop(p)
+        raise
+    return p
+
+
+def start_video(out, dev, size, snk):
+    # -copyts + -ts abs: video e trilha-guia no mesmo relogio; nao usar -t (seria tempo absoluto)
+    return subprocess.Popen(
+        ["ffmpeg", "-hide_banner", "-v", "error", "-y", "-copyts",
+         "-thread_queue_size", "512", "-f", "v4l2", "-ts", "abs", "-input_format", "mjpeg", "-framerate", "30",
+         "-video_size", size, "-i", dev,
+         "-thread_queue_size", "512", "-f", "pulse", "-sample_rate", str(RATE), "-channels", "2", "-i", f"{snk}.monitor",
+         "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "pcm_s16le", "-avoid_negative_ts", "make_zero", str(out)],
+        stdin=subprocess.DEVNULL, stderr=open(out.with_suffix(".log"), "w"))
+
+
+def stop(p):
+    if p and p.poll() is None:
+        p.send_signal(signal.SIGINT)
+        try:
+            p.wait(10)
+        except subprocess.TimeoutExpired:
+            p.kill(); p.wait()
+
+
+def cmd_rec(a):
+    c = cfg()
+    if a.track and not Path(a.track).exists():
+        die(f"track {a.track} nao existe")
+    src, snk = ampero_nodes()
+    dev = find_camera(c["camera"])
+    take = TAKES / datetime.now().strftime("%Y%m%d-%H%M%S")
+    take.mkdir(parents=True)
+    set_ctrl(dev, exposure_dynamic_framerate=0, power_line=2)   # sem isso cai p/ ~20 fps com pouca luz
+    for kv in a.cam or []:
+        k, v = kv.split("=")
+        if k not in CTRL: die(f"controle desconhecido {k}; use {', '.join(CTRL)}")
+        set_ctrl(dev, **{k: int(v)})
+    run("pw-metadata", "-n", "settings", "0", "clock.force-quantum", c["quantum"])
+    aud = vid = play = None
+    t0 = time.time()
+    try:
+        aud = start_audio(take / "audio.f32", src, snk)
+        vid = start_video(take / "video.mkv", dev, c["size"], snk)
+        time.sleep(1.5)
+        for n in range(a.countdown, 0, -1):
+            print(f"  {n}...", flush=True); time.sleep(1)
+        t0 = time.time()
+        if a.track:
+            play = subprocess.Popen(["pw-play", "--target", snk, a.track])
+            print("GRAVANDO - Ctrl+C para parar (para sozinho no fim do backing)", flush=True)
+            end = None if not a.seconds else t0 + a.seconds
+            while play.poll() is None and (end is None or time.time() < end):
+                dead(aud, vid, take); time.sleep(0.2)
+            time.sleep(a.tail)
+        else:
+            print("GRAVANDO AO VIVO - toque o backing no navegador/mpv pela Ampero. Ctrl+C para parar", flush=True)
+            while not a.seconds or time.time() < t0 + a.seconds:
+                dead(aud, vid, take); time.sleep(0.2)
+    except KeyboardInterrupt:
+        print()
+    finally:
+        for p in (play, vid, aud):
+            stop(p)
+        subprocess.run(["pw-metadata", "-n", "settings", "0", "clock.force-quantum", "0"], capture_output=True)
+    (take / "meta.json").write_text(json.dumps({"track": a.track, "rate": RATE, "channels": CH,
+                                                "rtl_ms": c["rtl_ms"], "size": c["size"]}, indent=1))
+    report(take)
+
+
+def dead(aud, vid, take):
+    if aud.poll() is not None: die("a captura de audio caiu")
+    if vid.poll() is not None: die(f"a captura de video caiu: {(take/'video.log').read_text()[-400:]}")
+
+
+def load(take):
+    f = take / "audio.f32"
+    n = f.stat().st_size // (4 * CH) * CH       # descarta frame incompleto
+    return np.fromfile(f, "<f4", count=n).reshape(-1, CH)
+
+
+def db(x):
+    return 20 * np.log10(max(float(x), 1e-9))
+
+
+def report(take):
+    d = load(take)
+    print(f"\ntake {take}  ({len(d)/RATE:.1f}s)")
+    for label, i in (("guitarra wet (USB 1/2)", (0, 1)), ("guitarra dry (USB 7/8)", (6, 7)), ("backing", (8, 9))):
+        pk = db(np.abs(d[:, i]).max()) if len(d) else -180
+        note = "  CLIPOU" if pk > -0.1 else "  sem sinal?" if pk < -60 else ""
+        print(f"  {label:24s} pico {pk:7.1f} dBFS{note}")
+    v = video_pts(take / "video.mkv")
+    if len(v) > 1:
+        print(f"  video                    {(len(v)-1)/(v[-1]-v[0]):.1f} fps reais, maior buraco {np.diff(v).max()*1000:.0f} ms")
+
+
+def video_pts(mkv):
+    out = run("ffprobe", "-v", "quiet", "-select_streams", "v", "-show_entries", "packet=pts_time", "-of", "csv=p=0", mkv)
+    return np.array([float(x.strip(",")) for x in out.split() if x[:1].isdigit()])
+
+
+def xlag(ref, sig):
+    """Atraso (amostras) com que `sig` aparece dentro de `ref`, e nitidez do pico."""
+    n = 1 << int(np.ceil(np.log2(len(ref) + len(sig))))
+    c = np.fft.irfft(np.fft.rfft(ref, n) * np.conj(np.fft.rfft(sig, n)), n)
+    k = int(np.argmax(c))
+    return (k - n if k > n // 2 else k), float(c[k] / (np.median(np.abs(c)) + 1e-20))
+
+
+def video_start(take, d):
+    """Instante (s, na linha do audio) em que comeca o video.mkv, por correlacao da trilha-guia."""
+    mkv = take / "video.mkv"
+    raw = subprocess.run(["ffmpeg", "-v", "quiet", "-i", str(mkv), "-map", "0:a", "-ac", "1", "-f", "f32le", "-"],
+                         capture_output=True).stdout
+    g = np.frombuffer(raw, "<f4")
+    first = float(run("ffprobe", "-v", "quiet", "-select_streams", "a", "-show_entries", "packet=pts_time",
+                      "-of", "csv=p=0", "-read_intervals", "%+#1", mkv).split()[0].strip(","))
+    if len(g) < RATE or np.abs(g).max() < 1e-4:
+        die("trilha-guia muda: nao da para sincronizar (o backing precisa sair pela Ampero)")
+    lag, q = xlag(d[:, 8:].mean(1), g)
+    if q < 20:
+        die(f"sincronismo duvidoso (nitidez {q:.0f})")
+    return lag / RATE - first
+
+
+def stems(take, rtl_ms):
+    """wav alinhados: guitarra adiantada por RTL. Volta dict nome->caminho."""
+    import wave
+    d = load(take)
+    s = int(round(rtl_ms * RATE / 1000))
+    gtr = np.roll(d[:, :8], -s, axis=0)
+    if s > 0: gtr[-s:] = 0
+    sel = {"guitarra_wet": gtr[:, :2], "guitarra_dry": gtr[:, 6:7], "backing": d[:, 8:]}
+    if np.abs(gtr[:, 2:4] - gtr[:, :2]).max() > 1e-4:
+        sel["chainB"] = gtr[:, 2:4]
+    out = {}
+    (take / "stems").mkdir(exist_ok=True)
+    for k, x in sel.items():
+        p = take / "stems" / f"{k}.wav"
+        i = (np.clip(x, -1, 1 - 2**-23) * 2**23).astype("<i4")
+        b = i.astype("<i4").view("u1").reshape(*i.shape, 4)[..., :3].tobytes()
+        with wave.open(str(p), "wb") as w:
+            w.setnchannels(x.shape[1]); w.setsampwidth(3); w.setframerate(RATE); w.writeframes(b)
+        out[k] = p
+    return out
+
+
+def pick(take):
+    if take:
+        p = Path(take)
+        return p if p.exists() else TAKES / take
+    t = sorted(x for x in TAKES.glob("*") if (x / "audio.f32").exists())
+    return t[-1] if t else die("nenhum take gravado")
+
+
+def cmd_stems(a):
+    for p in stems(pick(a.take), cfg()["rtl_ms"]).values():
+        print(p)
+
+
+def vf(layout, title, crop_x):
+    tail = "scale=in_range=pc:out_range=tv:out_color_matrix=bt709,fps=30,format=yuv420p"
+    big = "scale=1080:1920:flags=lanczos,unsharp=3:3:0.3"
+    if layout == "rot-cw":    base = f"transpose=1,{big}"
+    elif layout == "rot-ccw": base = f"transpose=2,{big}"
+    elif layout == "crop":    base = f"crop=ih*9/16:ih:(iw-ow)*{crop_x}:0,{big}"
+    else:                     # blur: 16:9 inteiro sobre fundo desfocado
+        base = ("split[v1][v2];[v1]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=12,"
+                "eq=brightness=-0.15,scale=1080:1920[bg];[v2]scale=1080:-2:flags=lanczos[fg];[bg][fg]overlay=0:(H-h)/2")
+    if title:
+        f = OUT / ".title.txt"; f.write_text(title)
+        base += (f",drawtext=textfile='{f}':expansion=none:font=Ubuntu Sans:fontsize=60:fontcolor=white:"
+                 "borderw=4:bordercolor=black@0.7:x=(w-text_w)/2:y=300:enable='lt(t,4)'")
+    return base + "," + tail
+
+
+def cmd_render(a):
+    c = cfg(); take = pick(a.take); d = load(take)
+    OUT.mkdir(exist_ok=True)
+    vs = video_start(take, d) + c["video_offset_ms"] / 1000 + a.nudge / 1000
+    start = max(a.start, vs, 0.0)
+    dur = (a.end or len(d) / RATE) - start
+    dur = min(dur, video_pts(take / "video.mkv")[-1] + vs - start)
+    if dur <= 0: die("trecho vazio")
+    if a.mix:
+        audio_in = ["-ss", f"{start}", "-t", f"{dur}", "-i", a.mix]
+        pre = "[0:a]anull"
+    else:
+        s = stems(take, c["rtl_ms"])
+        audio_in = []
+        for k in ("guitarra_wet", "backing"):
+            audio_in += ["-ss", f"{start}", "-t", f"{dur}", "-i", str(s[k])]
+        pre = (f"[0:a]volume={c['gain_guitar_db'] + a.guitar}dB[g];[1:a]volume={c['gain_backing_db'] + a.backing}dB[b];"
+               "[g][b]amix=inputs=2:normalize=0:duration=longest")
+    tgt = f"loudnorm=I={c['lufs']}:TP=-1.5:LRA=11"
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *audio_in, "-filter_complex",
+                          f"{pre},{tgt}:print_format=json[o]", "-map", "[o]", "-f", "null", "-"], capture_output=True, text=True).stderr
+    m = json.loads(re.search(r"\{[^{}]*input_i[^{}]*\}", log).group(0))
+    if "inf" in m["input_i"]: die("audio mudo no trecho")
+    ln = (f"{tgt}:linear=true:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:"
+          f"measured_thresh={m['input_thresh']}:offset={m['target_offset']}")
+    out = OUT / f"{take.name}-{a.layout}.mp4"
+    n = 1 if a.mix else 2
+    run("ffmpeg", "-v", "error", "-y", *audio_in, "-ss", f"{start - vs:.6f}", "-t", f"{dur}", "-i", take / "video.mkv",
+        "-filter_complex", f"{pre},{ln},aresample={RATE},afade=t=out:st={max(dur-0.5,0):.3f}:d=0.5[a];"
+        f"[{n}:v]null[vin];[vin]{vf(a.layout, a.title, a.crop_x)},fade=t=out:st={max(dur-0.5,0):.3f}:d=0.5[v]",
+        "-map", "[v]", "-map", "[a]", "-t", f"{dur}", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-profile:v", "high",
+        "-g", "60", "-maxrate", "16M", "-bufsize", "32M", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+        "-c:a", "aac", "-b:a", "320k", "-ar", RATE, "-movflags", "+faststart", out)
+    print(f"{out}  {dur:.1f}s  {out.stat().st_size/1e6:.1f} MB")
+    if dur > 180: print("  aviso: > 3 min nao entra como YouTube Short")
+    elif dur > 60: print("  nota: Stories do Instagram divide/corta acima de 60s; Reels, Shorts e TikTok ok")
+
+
+def cmd_calibrate(a):
+    """Mede ida+volta: cabo P10 de FX SEND -> FX RETURN e, na Ampero, Global > USB Audio > FX SND SOURCE = USB OUT 1/2."""
+    import tempfile
+    c = cfg(); src, snk = ampero_nodes()
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td); sig = td / "s.wav"
+        run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anoisesrc=d=2:a=0.1:r=48000:seed=7,aformat=channel_layouts=stereo", sig)
+        run("pw-metadata", "-n", "settings", "0", "clock.force-quantum", c["quantum"])
+        p = None
+        try:
+            p = start_audio(td / "audio.f32", src, snk); time.sleep(0.5)
+            run("pw-play", "--target", snk, sig); time.sleep(0.5)
+        finally:
+            stop(p)
+            subprocess.run(["pw-metadata", "-n", "settings", "0", "clock.force-quantum", "0"], capture_output=True)
+        d = load(td)
+    lag, q = xlag(d[:, 4], d[:, 8])
+    if q < 20 or not 0 < lag < RATE // 5:
+        die(f"sinal nao voltou pelo FX Return (nitidez {q:.0f}); confira o cabo e FX SND SOURCE")
+    ms = lag * 1000 / RATE
+    CONFIG.write_text(json.dumps((json.loads(CONFIG.read_text()) if CONFIG.exists() else {}) | {"rtl_ms": round(ms, 3)}, indent=1))
+    print(f"latencia ida+volta {ms:.2f} ms ({lag} amostras) gravada em config.json")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="guitarreel", description=__doc__)
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    sp.add_parser("doctor").set_defaults(f=cmd_doctor)
+    s = sp.add_parser("track", help="URL do YouTube ou arquivo -> tracks/*.wav"); s.add_argument("source"); s.set_defaults(f=cmd_track)
+    s = sp.add_parser("rec", help="grava um take"); s.add_argument("track", nargs="?"); s.add_argument("--seconds", type=float)
+    s.add_argument("--countdown", type=int, default=4); s.add_argument("--tail", type=float, default=2.0)
+    s.add_argument("--cam", nargs="*", metavar="CTRL=VAL", help="ex.: autofocus=0 focus=60"); s.set_defaults(f=cmd_rec)
+    s = sp.add_parser("stems", help="exporta wavs alinhados para o Ardour"); s.add_argument("take", nargs="?"); s.set_defaults(f=cmd_stems)
+    s = sp.add_parser("render", help="gera o mp4 1080x1920"); s.add_argument("take", nargs="?")
+    s.add_argument("--layout", choices=["rot-cw", "rot-ccw", "crop", "blur"], default="crop")
+    s.add_argument("--crop-x", type=float, default=0.5, help="0=esquerda 1=direita"); s.add_argument("--title")
+    s.add_argument("--start", type=float, default=0); s.add_argument("--end", type=float)
+    s.add_argument("--guitar", type=float, default=0, help="dB"); s.add_argument("--backing", type=float, default=0, help="dB")
+    s.add_argument("--nudge", type=float, default=0, help="ms, >0 atrasa o video"); s.add_argument("--mix", help="wav mixado no Ardour (mesma linha do tempo dos stems)")
+    s.set_defaults(f=cmd_render)
+    sp.add_parser("calibrate", help="mede latencia com cabo FX SEND->RETURN").set_defaults(f=cmd_calibrate)
+    a = ap.parse_args(); a.f(a)
+
+
+if __name__ == "__main__":
+    main()
