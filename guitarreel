@@ -3,7 +3,7 @@
 
 Cola entre ferramentas que ja existem: PipeWire (audio), ffmpeg (video), yt-dlp (backing), Ardour (mix).
 """
-import argparse, fcntl, json, os, re, signal, struct, subprocess, sys, time
+import argparse, fcntl, json, os, re, shutil, signal, struct, subprocess, sys, time
 from datetime import datetime
 from pathlib import Path
 
@@ -86,6 +86,18 @@ def set_ctrl(dev, **values):
         os.close(fd)
 
 
+def get_ctrls(dev):
+    out, fd = {}, os.open(dev, os.O_RDWR)
+    try:
+        for k, cid in CTRL.items():
+            b = bytearray(struct.pack("Ii", cid, 0))
+            try: fcntl.ioctl(fd, 0xC008561B, b); out[k] = struct.unpack("Ii", b)[1]      # VIDIOC_G_CTRL
+            except OSError: pass
+    finally:
+        os.close(fd)
+    return out
+
+
 # ---------- comandos ----------
 def cmd_doctor(_):
     c = cfg()
@@ -132,12 +144,12 @@ def wait_ports(node, proc):
     die("pw-record nao subiu")
 
 
-def start_audio(raw, src, snk):
-    node = f"guitarreel-{os.getpid()}"
+def start_audio(raw, src, snk, node=None, stdout=None):
+    node = node or f"guitarreel-{os.getpid()}"
     p = subprocess.Popen(
         ["pw-record", "--raw", "-P", f"{{ node.name={node} node.autoconnect=false }}", "--rate", str(RATE),
          "--channels", str(CH), "--channel-map", ",".join(f"AUX{i}" for i in range(CH)), "--format", "f32", str(raw)],
-        stderr=subprocess.DEVNULL)
+        stdout=stdout, stderr=subprocess.DEVNULL)
     try:
         wait_ports(node, p)
         link_capture(node, src, snk)
@@ -147,7 +159,7 @@ def start_audio(raw, src, snk):
     return p
 
 
-def start_video(out, dev, size, src, snk):
+def start_video(out, dev, size, src, snk, preview=False):
     # -copyts + -ts abs: video e trilha-guia no mesmo relogio; nao usar -t (seria tempo absoluto)
     return subprocess.Popen(
         ["ffmpeg", "-hide_banner", "-v", "error", "-y", "-copyts",
@@ -155,8 +167,19 @@ def start_video(out, dev, size, src, snk):
          "-video_size", size, "-i", dev,
          "-thread_queue_size", "512", "-f", "pulse", "-sample_rate", str(RATE), "-channels", "2", "-i", f"{snk}.monitor",
          "-thread_queue_size", "512", "-f", "pulse", "-sample_rate", str(RATE), "-channels", "2", "-i", src,
-         "-map", "0:v", "-map", "1:a", "-map", "2:a", "-c:v", "copy", "-c:a", "pcm_f32le", "-avoid_negative_ts", "make_zero", str(out)],
-        stdin=subprocess.DEVNULL, stderr=open(out.with_suffix(".log"), "w"))
+         "-map", "0:v", "-map", "1:a", "-map", "2:a", "-c:v", "copy", "-c:a", "pcm_f32le", "-avoid_negative_ts", "make_zero", str(out),
+         *(PREVIEW_OUT if preview else ())],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if preview else None, stderr=open(out.with_suffix(".log"), "w"))
+
+
+# mjpeg2jpeg: a C910 manda JPEG sem tabela Huffman e o navegador nao abre; isto so insere a tabela (nao reencoda)
+PREVIEW_OUT = ["-map", "0:v", "-c:v", "copy", "-bsf:v", "mjpeg2jpeg", "-f", "mpjpeg", "pipe:1"]
+
+
+def start_preview(dev, size):
+    return subprocess.Popen(
+        ["ffmpeg", "-hide_banner", "-v", "quiet", "-f", "v4l2", "-input_format", "mjpeg", "-framerate", "30",
+         "-video_size", size, "-i", dev, *PREVIEW_OUT], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
 
 
 def stop(p):
@@ -168,51 +191,70 @@ def stop(p):
             p.kill(); p.wait()
 
 
-def cmd_rec(a):
-    c = cfg()
-    if a.track and not Path(a.track).exists():
-        die(f"track {a.track} nao existe")
+def record(track=None, seconds=None, countdown=4, tail=2.0, cam=(), halt=None, on=None, on_video=None):
+    """Grava um take e devolve a pasta. halt: threading.Event que encerra; on(estado, valor): progresso;
+    on_video(proc): recebe o ffmpeg com o preview mpjpeg no stdout (precisa ser drenado)."""
+    c, on = cfg(), on or (lambda *_: None)
+    if track and not Path(track).exists():
+        die(f"track {track} nao existe")
     src, snk = ampero_nodes()
     dev = find_camera(c["camera"])
-    take = TAKES / datetime.now().strftime("%Y%m%d-%H%M%S")
-    take.mkdir(parents=True)
     set_ctrl(dev, exposure_dynamic_framerate=0, power_line=2)   # sem isso cai p/ ~20 fps com pouca luz
-    for kv in a.cam or []:
+    for kv in cam or ():
         k, v = kv.split("=")
         if k not in CTRL: die(f"controle desconhecido {k}; use {', '.join(CTRL)}")
         set_ctrl(dev, **{k: int(v)})
+    take = TAKES / datetime.now().strftime("%Y%m%d-%H%M%S")
+    take.mkdir(parents=True)
     run("pw-metadata", "-n", "settings", "0", "clock.force-quantum", c["quantum"])
+    stopped = lambda: halt is not None and halt.is_set()
     aud = vid = play = None
     t0 = t_audio = time.time()
+    started = False
     try:
         aud = start_audio(take / "audio.f32", src, snk)
         t_audio = time.time()
-        vid = start_video(take / "video.mkv", dev, c["size"], src, snk)
+        vid = start_video(take / "video.mkv", dev, c["size"], src, snk, preview=on_video is not None)
+        if on_video: on_video(vid)
         time.sleep(1.5)
-        for n in range(a.countdown, 0, -1):
-            print(f"  {n}...", flush=True); time.sleep(1)
-        t0 = time.time()
-        if a.track:
-            play = subprocess.Popen(["pw-play", "--target", snk, a.track])
-            print("GRAVANDO - Ctrl+C para parar (para sozinho no fim do backing)", flush=True)
-            end = None if not a.seconds else t0 + a.seconds
-            while play.poll() is None and (end is None or time.time() < end):
-                dead(aud, vid, take); time.sleep(0.2)
-            time.sleep(a.tail)
-        else:
-            print("GRAVANDO AO VIVO - toque o backing no navegador/mpv pela Ampero. Ctrl+C para parar", flush=True)
-            while not a.seconds or time.time() < t0 + a.seconds:
-                dead(aud, vid, take); time.sleep(0.2)
+        for n in range(countdown, 0, -1):
+            if stopped(): break
+            on("countdown", n); time.sleep(1)
+        t0, started = time.time(), not stopped()
+        end = t0 + seconds if seconds else None
+        if started:
+            if track: play = subprocess.Popen(["pw-play", "--target", snk, str(track)])
+            on("recording", 0)
+        while started and not stopped() and (end is None or time.time() < end) and (play is None or play.poll() is None):
+            dead(aud, vid, take); on("recording", time.time() - t0); time.sleep(0.2)
+        if play and not stopped(): time.sleep(tail)
     except KeyboardInterrupt:
         print()
     finally:
+        on("finishing", 0)
         for p in (play, vid, aud):
             stop(p)
         subprocess.run(["pw-metadata", "-n", "settings", "0", "clock.force-quantum", "0"], capture_output=True)
-    (take / "meta.json").write_text(json.dumps({"track": a.track, "rate": RATE, "channels": CH,
+    if not started:                 # cancelado na contagem: descarta a pasta que acabou de ser criada
+        shutil.rmtree(take)
+        return None
+    (take / "meta.json").write_text(json.dumps({"track": str(track) if track else None, "rate": RATE, "channels": CH,
                                                 "rtl_ms": c["rtl_ms"], "size": c["size"],
                                                 "start_s": round(t0 - t_audio, 2)}, indent=1))
-    report(take)
+    return take
+
+
+def cmd_rec(a):
+    shown = set()
+
+    def on(state, v):
+        if state == "countdown": print(f"  {v}...", flush=True)
+        elif state == "recording" and state not in shown:
+            print("GRAVANDO - Ctrl+C para parar" + (" (para sozinho no fim do backing)" if a.track else
+                  ": toque o backing no navegador/mpv pela Ampero"), flush=True)
+        shown.add(state)
+    take = record(a.track, a.seconds, a.countdown, a.tail, a.cam, on=on)
+    print("cancelado") if take is None else report(take)
 
 
 def dead(aud, vid, take):
@@ -362,7 +404,9 @@ def cmd_render(a):
     ln = f"volume={gain:.2f}dB,aresample=192000,alimiter=limit={10**(-1.5/20):.4f}:attack=2:release=60:level=false"
     over = float(m["input_tp"]) + gain + 1.5
     if over > 3: print(f"  nota: limitador vai segurar ate {over:.1f} dB de pico")
-    out = OUT / f"{take.name}-{a.layout}.mp4"
+    out, k = OUT / f"{take.name}-{a.layout}.mp4", 2
+    while out.exists():                     # nunca sobrescreve um video pronto
+        out, k = OUT / f"{take.name}-{a.layout}-{k}.mp4", k + 1
     n = 1 if a.mix else 2
     run("ffmpeg", "-v", "error", "-y", *audio_in, "-ss", f"{start - vs:.6f}", "-t", f"{dur}", "-i", take / "video.mkv",
         "-filter_complex", f"{pre},{ln},aresample={RATE},afade=t=out:st={max(dur-0.5,0):.3f}:d=0.5[a];"

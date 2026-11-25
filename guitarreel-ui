@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""guitarreel-ui - interface local no navegador (so 127.0.0.1). Uso: ./guitarreel-ui [--port 8765] [--no-open]
+
+So orquestra: gravacao vem de `guitarreel`, timbre de `guitartone`, busca/download do yt-dlp.
+"""
+import argparse, importlib.machinery, importlib.util, json, os, re, secrets, signal, subprocess, sys, threading, time, webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+ROOT = Path(__file__).resolve().parent
+_VENV = ROOT / ".venv"
+if _VENV.exists() and Path(sys.prefix).resolve() != _VENV.resolve():
+    os.execv(_VENV / "bin/python", [str(_VENV / "bin/python"), *sys.argv])
+sys.dont_write_bytecode = True
+import numpy as np
+
+_ld = importlib.machinery.SourceFileLoader("guitarreel", str(ROOT / "guitarreel"))
+gr = importlib.util.module_from_spec(importlib.util.spec_from_loader("guitarreel", _ld))
+_ld.exec_module(gr)
+
+TOKEN = secrets.token_urlsafe(24)
+NAME = re.compile(r"^[\w.\-]+$")
+YT_ID = re.compile(r"(?:v=|youtu\.be/|shorts/|embed/|^)([A-Za-z0-9_-]{11})(?:[?&#]|$)")
+LAYOUTS = ("crop", "blur", "rot-cw", "rot-ccw")
+
+
+class Fail(Exception):
+    pass
+
+
+# ---------- camera ----------
+class Camera:
+    """Um unico ffmpeg le a webcam (preview OU gravacao); daqui os quadros vao para quem estiver olhando.
+    Sem ninguem olhando e sem gravar, a camera fica desligada."""
+    def __init__(self):
+        self.cv, self.frame, self.seq = threading.Condition(), b"", 0
+        self.viewers, self.proc, self.busy = 0, None, False
+        self.lock = threading.Lock()
+
+    def pump(self, proc):
+        f = proc.stdout
+        try:
+            while line := f.readline():
+                m = re.match(rb"content-length: *(\d+)", line, re.I)
+                if not m: continue
+                f.readline()
+                data = f.read(int(m.group(1)))
+                with self.cv:
+                    self.frame, self.seq = data, self.seq + 1
+                    self.cv.notify_all()
+        except ValueError:
+            pass
+
+    def attach(self, proc):
+        threading.Thread(target=self.pump, args=(proc,), daemon=True).start()
+
+    def ensure(self):
+        with self.lock:
+            if self.busy or not self.viewers or (self.proc and self.proc.poll() is None): return
+            try:
+                c = gr.cfg(); dev = gr.find_camera(c["camera"])
+                gr.set_ctrl(dev, exposure_dynamic_framerate=0)
+                self.proc = gr.start_preview(dev, c["size"])
+                self.attach(self.proc)
+            except SystemExit as e:
+                STATE["error"] = str(e)
+
+    def release(self):
+        with self.lock:
+            if self.proc: gr.stop(self.proc); self.proc = None
+
+    def take_over(self, flag):      # a gravacao assume a webcam
+        self.busy = flag
+        if flag: self.release()
+        else: self.ensure()
+
+    def stream(self, wfile):
+        with self.lock: self.viewers += 1
+        last, tsent = -1, 0.0
+        try:
+            while True:
+                self.ensure()
+                with self.cv:
+                    self.cv.wait_for(lambda: self.seq != last, timeout=2)
+                    if self.seq == last: continue
+                    data, last = self.frame, self.seq
+                wait = 1 / 18 - (time.monotonic() - tsent)      # preview a ~18 fps; a gravacao nao depende disto
+                if wait > 0: time.sleep(wait)
+                tsent = time.monotonic()
+                wfile.write(b"--f\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(data) + data + b"\r\n")
+        finally:
+            with self.lock: self.viewers -= 1
+            threading.Timer(1.5, self.idle).start()
+
+    def idle(self):
+        if not self.viewers and not self.busy: self.release()
+
+
+# ---------- medidores ----------
+class Meters:
+    """pw-record proprio (independente da gravacao) lido por pipe; liga so com a interface aberta."""
+    def __init__(self):
+        self.levels, self.clients, self.proc = {}, 0, None
+        self.lock = threading.Lock()
+
+    def ensure(self):
+        with self.lock:
+            if not self.clients or (self.proc and self.proc.poll() is None): return
+            try:
+                src, snk = gr.ampero_nodes()
+                self.proc = gr.start_audio("-", src, snk, node=f"guitarreel-meter-{os.getpid()}", stdout=subprocess.PIPE)
+                threading.Thread(target=self.pump, args=(self.proc,), daemon=True).start()
+            except SystemExit as e:
+                self.levels = {}; STATE["error"] = str(e)
+
+    def pump(self, proc):
+        n = gr.CH * 4 * 2400        # 50 ms
+        while (b := proc.stdout.read(n)) and len(b) == n:
+            x = np.abs(np.frombuffer(b, "<f4").reshape(-1, gr.CH)).max(0)
+            self.levels = {k: round(float(gr.db(x[i:j].max())), 1) for k, i, j in (("wet", 0, 2), ("dry", 6, 8), ("backing", 8, 10))}
+        self.levels = {}
+
+    def leave(self):
+        with self.lock:
+            self.clients -= 1
+            if not self.clients and self.proc: gr.stop(self.proc); self.proc = None
+
+
+CAM, METERS = Camera(), Meters()
+STATE = {"rec": "idle", "value": 0, "take": None, "job": None, "job_error": None, "job_result": None, "error": None, "rev": 0}
+HALT = threading.Event()
+GATE = threading.Lock()
+
+
+def bump(**kw):
+    STATE.update(kw); STATE["rev"] += 1
+
+
+def claim(**kw):
+    with GATE:
+        if STATE["rec"] != "idle": raise Fail("gravando: espere terminar")
+        if STATE["job"]: raise Fail(f"aguarde: {STATE['job']}")
+        bump(error=None, job_error=None, job_result=None, **kw)
+
+
+# ---------- gravacao ----------
+def rec_start(track, seconds, countdown):
+    path = None
+    if track: path = safe(gr.TRACKS, track, ".wav")
+    claim(rec="preparing", value=0, take=None)
+    HALT.clear()
+
+    def work():
+        try:
+            CAM.take_over(True)
+            t = gr.record(path, seconds, countdown, halt=HALT, on=lambda s, v: STATE.update(rec=s, value=round(v, 1)), on_video=CAM.attach)
+            bump(take=t.name if t else None)
+        except (SystemExit, Exception) as e:
+            bump(error=str(e))
+        finally:
+            CAM.take_over(False)
+            bump(rec="idle", value=0)
+    threading.Thread(target=work, daemon=True).start()
+
+
+# ---------- tarefas (subprocessos) ----------
+def job(label, cmd, parse=None):
+    claim(job=label)
+
+    def work():
+        try:
+            r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=ROOT)
+            if r.returncode:
+                raise Fail("\n".join((r.stderr or r.stdout).strip().splitlines()[-4:])[-600:])
+            bump(job_result={"label": label, "out": parse(r.stdout) if parse else r.stdout.strip()[-3000:]})
+        except Exception as e:
+            bump(job_error=str(e))
+        finally:
+            bump(job=None)
+    threading.Thread(target=work, daemon=True).start()
+
+
+def num(v, lo, hi, name):
+    try: f = float(v)
+    except (TypeError, ValueError): raise Fail(f"{name} invalido")
+    if not lo <= f <= hi: raise Fail(f"{name} fora de {lo}..{hi}")
+    return f
+
+
+def safe(base, name, ext=""):
+    """Nome simples dentro de `base`: sem barras, sem '..', sem atalhos para fora."""
+    if not isinstance(name, str) or not NAME.match(name) or name.startswith(".") or not name.endswith(ext): raise Fail("nome invalido")
+    p = (base / name).resolve()
+    if p.parent != base.resolve() or not p.exists(): raise Fail(f"{name} nao existe")
+    return p
+
+
+def search(q):
+    q = (q or "").strip()[:200]
+    if not q: raise Fail("digite uma busca ou cole um link")
+    m = YT_ID.search(q) if ("youtu" in q or re.fullmatch(r"[A-Za-z0-9_-]{11}", q)) else None
+    target = f"https://www.youtube.com/watch?v={m.group(1)}" if m else f"ytsearch12:{q}"
+    r = subprocess.run([str(ROOT / ".venv/bin/yt-dlp"), "--js-runtimes", "node", "--no-warnings", "--no-playlist", "--flat-playlist", "-J", "--", target],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode: raise Fail(r.stderr.strip()[-300:])
+    d = json.loads(r.stdout)
+    return [{"id": e["id"], "title": e.get("title"), "duration": e.get("duration"), "channel": e.get("channel") or e.get("uploader")}
+            for e in (d.get("entries") or [d]) if e and re.fullmatch(r"[A-Za-z0-9_-]{11}", e.get("id", ""))]
+
+
+def wave(take):
+    d = gr.load(take)
+    n = 600; k = max(len(d) // n, 1)
+    def peaks(x):
+        m = np.abs(x).max(1); return [round(float(v), 4) for v in m[:k * (len(m) // k)].reshape(-1, k).max(1)]
+    meta = json.loads((take / "meta.json").read_text()) if (take / "meta.json").exists() else {}
+    return {"seconds": round(len(d) / gr.RATE, 2), "start": meta.get("start_s", 0), "track": Path(meta["track"]).name if meta.get("track") else None,
+            "guitar": peaks(d[:, :2]), "backing": peaks(d[:, 8:])}
+
+
+def library():
+    ls = lambda p, g: sorted((x for x in p.glob(g)), key=lambda x: x.stat().st_mtime, reverse=True) if p.exists() else []
+    tones = []
+    for p in ls(gr.ROOT / "tones", "*/plan.json"):
+        tones.append({"name": p.parent.name, "plan": json.loads(p.read_text())})
+    blank = []
+    for p in ls(gr.ROOT / "backups", "*/resumo.json")[:1]:
+        blank = json.loads(p.read_text()).get("vazios", [])
+    return {"tracks": [x.name for x in ls(gr.TRACKS, "*.wav")], "takes": [x.parent.name for x in ls(gr.TAKES, "*/audio.f32")],
+            "outs": [x.name for x in ls(gr.OUT, "*.mp4")], "tones": tones, "blank": blank, "config": gr.cfg()}
+
+
+def sink_id():
+    for o in json.loads(gr.run("pw-dump")):
+        p = (o.get("info") or {}).get("props") or {}
+        if "Ampero" in p.get("node.name", "") and p.get("media.class") == "Audio/Sink": return str(o["id"])
+    raise Fail("Ampero nao encontrada")
+
+
+def hardware():
+    out = {"cam": {}, "volume": None}
+    try: out["cam"] = gr.get_ctrls(gr.find_camera(gr.cfg()["camera"]))
+    except (SystemExit, OSError): pass
+    try: out["volume"] = float(gr.run("wpctl", "get-volume", sink_id()).split()[1])
+    except (SystemExit, Fail, ValueError, IndexError): pass
+    return out
+
+
+def api(path, b):
+    if path == "hardware": return hardware()
+    if path == "search": return search(b.get("q"))
+    if path == "library": return library()
+    if path == "wave": return wave(safe(gr.TAKES, b.get("take")))
+    if path == "download":
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", b.get("id", "")): raise Fail("video invalido")
+        job("Baixando o backing", [ROOT / "guitarreel", "track", f"https://www.youtube.com/watch?v={b['id']}"], lambda o: {"track": Path(o.strip().splitlines()[-1]).name})
+    elif path == "rec/start":
+        rec_start(b.get("track"), num(b["seconds"], 1, 1800, "duracao") if b.get("seconds") else None, int(num(b.get("countdown", 4), 0, 15, "contagem")))
+    elif path == "rec/stop": HALT.set()
+    elif path == "cam":
+        k = b.get("ctrl")
+        if k not in gr.CTRL or k == "exposure_dynamic_framerate": raise Fail("controle invalido")
+        gr.set_ctrl(gr.find_camera(gr.cfg()["camera"]), **{k: int(num(b.get("value"), 0, 6500, k))})
+    elif path == "volume":
+        gr.run("wpctl", "set-volume", sink_id(), f"{num(b.get('value'), 0, 1, 'volume'):.2f}")
+    elif path == "render":
+        if b.get("layout") not in LAYOUTS: raise Fail("layout invalido")
+        take = safe(gr.TAKES, b.get("take"))
+        cmd = [ROOT / "guitarreel", "render", take, "--layout", b["layout"], "--crop-x", num(b.get("crop_x", .5), 0, 1, "corte"),
+               f"--guitar={num(b.get('guitar', 0), -40, 24, 'guitarra')}", f"--backing={num(b.get('backing', 0), -60, 24, 'backing')}",
+               f"--nudge={num(b.get('nudge', 0), -2000, 2000, 'ajuste')}"]
+        if b.get("start") is not None: cmd += ["--start", num(b["start"], 0, 36000, "inicio")]
+        if b.get("end"): cmd += ["--end", num(b["end"], 0, 36000, "fim")]
+        if str(b.get("title") or "").strip(): cmd += [f"--title={str(b['title']).strip()[:80]}"]
+        job("Gerando o video", cmd, lambda o: {"video": re.search(r"([\w.\-]+\.mp4)", o).group(1), "log": o.strip()})
+    elif path == "stems": job("Exportando stems", [ROOT / "guitarreel", "stems", safe(gr.TAKES, b.get("take"))])
+    elif path == "calibrate": job("Calibrando latencia", [ROOT / "guitarreel", "calibrate"])
+    elif path == "tone/analyze":
+        cmd = [ROOT / "guitartone", "analyze", safe(gr.TRACKS, b.get("track"), ".wav")]
+        for k in ("start", "end"):
+            if b.get(k) not in (None, ""): cmd += [f"--{k}", num(b[k], 0, 36000, k)]
+        for k in ("amp", "cab", "drive"):
+            if str(b.get(k) or "").strip(): cmd += [f"--{k}={str(b[k]).strip()[:60]}"]
+        if b.get("reverb"): cmd += ["--reverb"]
+        job("Analisando o timbre (alguns minutos)", cmd)
+    elif path == "tone/apply":
+        # sem --overwrite nem --force-firmware: as travas do guitartone decidem
+        plan = safe(gr.ROOT / "tones", b.get("tone")) / "plan.json"
+        if not re.fullmatch(r"A(60|[1-5]?\d)-[1-5]", b.get("dest", "")) : raise Fail("destino invalido (ex.: A58-2)")
+        name = str(b.get("name") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9 ][ -~]{0,15}", name): raise Fail("nome: ate 16 caracteres sem acento")
+        job("Gravando na Ampero" if b.get("write") else "Simulando", [ROOT / "guitartone", "apply", plan, b["dest"], name, *(["--write"] if b.get("write") else [])])
+    else: raise Fail("rota desconhecida")
+    return {"ok": True}
+
+
+class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def log_message(self, *_): pass
+
+    def ok_host(self):      # contra DNS rebinding
+        return self.headers.get("Host", "") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+
+    def ok_cookie(self):    # SameSite=Strict: outro site nao consegue ligar a camera nem ler nada
+        return f"gr={TOKEN}" in [c.strip() for c in self.headers.get("Cookie", "").split(";")]
+
+    def send(self, code, body=b"", ctype="application/json", **h):
+        self.send_response(code)
+        for k, v in {"Content-Type": ctype, "Content-Length": len(body), "Cache-Control": "no-store",
+                     "X-Content-Type-Options": "nosniff", **{k.replace("_", "-"): v for k, v in h.items()}}.items():
+            self.send_header(k, str(v))
+        self.end_headers(); self.wfile.write(body)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        if not self.ok_host(): return self.send(403)
+        try:
+            if u.path == "/":
+                return self.send(200, (ROOT / "ui/index.html").read_bytes(), "text/html; charset=utf-8", Set_Cookie=f"gr={TOKEN}; HttpOnly; SameSite=Strict; Path=/",
+                                 X_Frame_Options="DENY", Referrer_Policy="strict-origin-when-cross-origin")
+            if not self.ok_cookie(): return self.send(403)
+            if u.path == "/preview":
+                self.close_connection = True
+                self.send_response(200); self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=f"); self.send_header("Cache-Control", "no-store"); self.end_headers()
+                return CAM.stream(self.wfile)
+            if u.path == "/events": return self.events()
+            m = re.fullmatch(r"/media/(out|track)/([^/]+)", unquote(u.path))
+            if m: return self.media(safe(gr.OUT if m[1] == "out" else gr.TRACKS, m[2]), "dl" in parse_qs(u.query))
+            self.send(404)
+        except (BrokenPipeError, ConnectionResetError): self.close_connection = True
+        except Fail as e: self.send(404, json.dumps({"error": str(e)}).encode())
+
+    def events(self):
+        self.close_connection = True
+        self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Cache-Control", "no-store"); self.end_headers()
+        with METERS.lock: METERS.clients += 1
+        try:
+            while True:
+                METERS.ensure()
+                self.wfile.write(f"data: {json.dumps({**STATE, 'levels': METERS.levels})}\n\n".encode()); self.wfile.flush()
+                time.sleep(0.1)
+        finally: METERS.leave()
+
+    def media(self, p, download):
+        size, a, z, code = p.stat().st_size, 0, p.stat().st_size - 1, 200
+        if m := re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", "")):
+            a, z, code = int(m[1]), min(int(m[2]) if m[2] else size - 1, size - 1), 206
+            if a > z: return self.send(416, Content_Range=f"bytes */{size}")
+        self.send_response(code)
+        self.send_header("Content-Type", "video/mp4" if p.suffix == ".mp4" else "audio/wav")
+        self.send_header("Content-Length", str(z - a + 1)); self.send_header("Accept-Ranges", "bytes")
+        if code == 206: self.send_header("Content-Range", f"bytes {a}-{z}/{size}")
+        if download: self.send_header("Content-Disposition", f'attachment; filename="{p.name}"')
+        self.end_headers()
+        with p.open("rb") as f:
+            f.seek(a); left = z - a + 1
+            while left and (b := f.read(min(left, 1 << 18))): self.wfile.write(b); left -= len(b)
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n) if n <= 65536 else b""
+        if n > 65536 or not self.ok_host() or not self.ok_cookie() or self.headers.get("Content-Type") != "application/json" \
+           or urlparse(self.headers.get("Origin", "")).netloc != self.headers.get("Host"):
+            self.close_connection = True
+            return self.send(403)
+        try:
+            b = json.loads(body or b"{}")
+            if not isinstance(b, dict): raise Fail("corpo invalido")
+            self.send(200, json.dumps(api(self.path.removeprefix("/api/"), b)).encode())
+        except (Fail, SystemExit, subprocess.TimeoutExpired, KeyError, ValueError) as e:
+            self.send(400, json.dumps({"error": str(e)}).encode())
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=8765); ap.add_argument("--no-open", action="store_true")
+    o = ap.parse_args(); PORT = o.port
+    for d in (gr.TRACKS, gr.TAKES, gr.OUT): d.mkdir(exist_ok=True)
+    srv = Server(("127.0.0.1", PORT), H)
+    print(f"guitarreel em http://127.0.0.1:{PORT}  (Ctrl+C para sair)", flush=True)
+    if not o.no_open: threading.Timer(0.5, webbrowser.open, [f"http://127.0.0.1:{PORT}"]).start()
+    for sig in (signal.SIGINT, signal.SIGTERM): signal.signal(sig, signal.default_int_handler)   # fecha limpo mesmo em segundo plano
+    try: srv.serve_forever()
+    except KeyboardInterrupt: pass
+    finally:
+        HALT.set()
+        for _ in range(60):
+            if STATE["rec"] == "idle": break
+            time.sleep(0.2)
+        CAM.release()
+        if METERS.proc: gr.stop(METERS.proc)

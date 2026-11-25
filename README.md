@@ -5,6 +5,7 @@ render a vertical 1080x1920 video (Shorts / Reels / TikTok), and draft a pedal p
 Not affiliated with or endorsed by Hotone. "Hotone" and "Ampero" are trademarks of their owner.
 
     ./setup.sh
+    ./guitarreel-ui                      # local web app (127.0.0.1): YouTube search, live 9:16 preview, record, mix, patch
     ./guitarreel doctor                  # checks pedal, webcam, disk
     ./guitarreel track FILE_or_URL       # backing -> tracks/*.wav (use audio you have the right to use)
     ./guitarreel rec tracks/X.wav        # 8 pedal channels + backing + webcam
@@ -24,6 +25,7 @@ Not affiliated with or endorsed by Hotone. "Hotone" and "Ampero" are trademarks 
 | Patch write over USB on Linux | one patch written, read back and compared (models + knobs + name); 8 other patches re-read byte-identical |
 | Full read of 300 patches | works, size and index validated |
 | Capture, A/V sync, render | one real 20 s take (guitar + browser backing + webcam); both guide tracks agree within 1 ms; lip/hand sync not judged by eye |
+| Web UI | download, record with live preview, cancel, render and patch dry run driven by a scripted Chrome; patch write and calibrate not exercised from the UI; Firefox not tested |
 | `calibrate` (guitar vs backing latency) | not tested |
 | Gain / delay estimator | validated on synthetic guitar only (`tests/validate_estimator.py`); one real song run, not judged by ear |
 
