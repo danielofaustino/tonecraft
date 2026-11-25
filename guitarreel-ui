@@ -37,7 +37,7 @@ class Camera:
     Sem ninguem olhando e sem gravar, a camera fica desligada."""
     def __init__(self):
         self.cv, self.frame, self.seq = threading.Condition(), b"", 0
-        self.viewers, self.proc, self.busy = 0, None, False
+        self.viewers, self.proc, self.busy, self.paused = 0, None, False, False
         self.lock = threading.Lock()
 
     def pump(self, proc):
@@ -59,7 +59,7 @@ class Camera:
 
     def ensure(self):
         with self.lock:
-            if self.busy or not self.viewers or (self.proc and self.proc.poll() is None): return
+            if self.paused or self.busy or not self.viewers or (self.proc and self.proc.poll() is None): return
             try:
                 c = gr.cfg(); dev = gr.find_camera(c["camera"])
                 gr.set_ctrl(dev, exposure_dynamic_framerate=0)
@@ -71,6 +71,11 @@ class Camera:
     def release(self):
         with self.lock:
             if self.proc: gr.stop(self.proc); self.proc = None
+
+    def pause(self, flag):          # tarefa pesada rodando: camera desligada libera CPU (aqui e no navegador)
+        self.paused = flag
+        if flag: self.release()
+        else: self.ensure()
 
     def take_over(self, flag):      # a gravacao assume a webcam
         self.busy = flag
@@ -103,12 +108,12 @@ class Camera:
 class Meters:
     """pw-record proprio (independente da gravacao) lido por pipe; liga so com a interface aberta."""
     def __init__(self):
-        self.levels, self.clients, self.proc = {}, 0, None
+        self.levels, self.clients, self.proc, self.paused = {}, 0, None, False
         self.lock = threading.Lock()
 
     def ensure(self):
         with self.lock:
-            if not self.clients or (self.proc and self.proc.poll() is None): return
+            if self.paused or not self.clients or (self.proc and self.proc.poll() is None): return
             try:
                 src, snk = gr.ampero_nodes()
                 self.proc = gr.start_audio("-", src, snk, node=f"guitarreel-meter-{os.getpid()}", stdout=subprocess.PIPE)
@@ -123,6 +128,12 @@ class Meters:
             self.levels = {k: round(float(gr.db(x[i:j].max())), 1) for k, i, j in (("wet", 0, 2), ("dry", 6, 8), ("backing", 8, 10))}
         self.levels = {}
 
+    def pause(self, flag):
+        with self.lock:
+            self.paused = flag
+            if flag and self.proc: gr.stop(self.proc); self.proc = None
+        self.levels = {} if flag else self.levels
+
     def leave(self):
         with self.lock:
             self.clients -= 1
@@ -130,7 +141,7 @@ class Meters:
 
 
 CAM, METERS = Camera(), Meters()
-STATE = {"rec": "idle", "value": 0, "take": None, "job": None, "job_error": None, "job_result": None, "error": None, "rev": 0, "progress": None, "cancellable": False}
+STATE = {"rec": "idle", "value": 0, "take": None, "job": None, "job_error": None, "job_result": None, "error": None, "rev": 0, "progress": None, "cancellable": False, "paused": False}
 HALT = threading.Event()
 GATE = threading.Lock()
 
@@ -170,10 +181,11 @@ def rec_start(track, seconds, countdown, bpm=None, beats=4):
 JOB = {"proc": None, "cancelled": False}
 
 
-def job(label, cmd, parse=None, cancellable=True, soft=False):
+def job(label, cmd, parse=None, cancellable=True, soft=False, quiet=True):
     """soft: cancela pedindo ao processo (reamp termina o SysEx e devolve o patch), sem matar nada."""
     claim(job=label, progress=None, cancellable=cancellable)
     JOB.update(proc=None, cancelled=False, soft=soft)
+    if quiet: CAM.pause(True); METERS.pause(True); bump(paused=True)
     had = {p.name for p in gr.TRACKS.iterdir()}
     had_parts = {p.name for p in gr.OUT.glob("*.part")}
 
@@ -207,7 +219,8 @@ def job(label, cmd, parse=None, cancellable=True, soft=False):
             bump(job_error=str(e))
         finally:
             JOB["proc"] = None
-            bump(job=None, progress=None, cancellable=False)
+            CAM.pause(False); METERS.pause(False)
+            bump(job=None, progress=None, cancellable=False, paused=False)
     threading.Thread(target=work, daemon=True).start()
 
 
@@ -328,7 +341,7 @@ def api(path, b):
     if path == "wave": return wave(safe(gr.TAKES, b.get("take")))
     if path == "download":
         if not re.fullmatch(r"[A-Za-z0-9_-]{11}", b.get("id", "")): raise Fail("video invalido")
-        job("Baixando o backing", [ROOT / "guitarreel", "track", f"https://www.youtube.com/watch?v={b['id']}"], lambda o: {"track": Path(o.strip().splitlines()[-1]).name})
+        job("Baixando o backing", [ROOT / "guitarreel", "track", f"https://www.youtube.com/watch?v={b['id']}"], lambda o: {"track": Path(o.strip().splitlines()[-1]).name}, quiet=False)
     elif path == "rec/start":
         rec_start(b.get("track"), num(b["seconds"], 1, 1800, "duracao") if b.get("seconds") else None, int(num(b.get("countdown", 4), 0, 15, "contagem")),
                   num(b["bpm"], 30, 300, "BPM") if b.get("bpm") else None, int(num(b.get("beats", 4), 1, 16, "batidas")))
@@ -384,7 +397,7 @@ def api(path, b):
         d["guitars"].pop(int(num(b.get("index"), 0, len(d["guitars"]) - 1, "guitarra"))); d["active"] = 0; guitars.save(d)
     elif path == "guitar/measure":
         if b.get("key") not in [k for k, *_ in guitars.voicings(guitars.active())]: raise Fail("posicao invalida")
-        job("Medindo a guitarra: toque agora", [ROOT / "guitarreel", "measure", b["key"], "--seconds", "10"])
+        job("Medindo a guitarra: toque agora", [ROOT / "guitarreel", "measure", b["key"], "--seconds", "10"], quiet=False)     # quer ver o medidor tocando
     elif path == "tone/apply":
         # nunca --force-firmware; --overwrite so com confirmacao propria na interface (o guitartone faz backup antes)
         plan = safe(gr.ROOT / "tones", b.get("tone")) / "plan.json"

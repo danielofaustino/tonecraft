@@ -18,6 +18,7 @@ DEFAULTS = {
     "quantum": 256,             # 256 @ 48 kHz = 5.3 ms
     "rtl_ms": 0.0,              # latencia ida+volta; preencha com `guitarreel calibrate`
     "video_offset_ms": 0.0,     # >0 atrasa o video em relacao ao audio
+    "preset": "veryfast",       # x264: 2,4x mais rapido que medium nesta maquina, SSIM 0,985 (as redes recomprimem)
     "gain_guitar_db": 0.0, "gain_backing_db": -6.0, "lufs": -14.0,
 }
 RATE, CH = 48000, 10            # 8 canais da Ampero + 2 do backing
@@ -445,7 +446,7 @@ def cmd_render(a):
     run("ffmpeg", "-v", "error", "-y", *audio_in, "-ss", f"{start - vs:.6f}", "-t", f"{dur}", "-i", take / "video.mkv",
         "-filter_complex", f"{pre},{ln},aresample={RATE},afade=t=out:st={max(dur-0.5,0):.3f}:d=0.5[a];"
         f"[{n}:v]null[vin];[vin]{vf(a.layout, a.title, a.crop_x)},fade=t=out:st={max(dur-0.5,0):.3f}:d=0.5[v]",
-        "-map", "[v]", "-map", "[a]", "-t", f"{dur}", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-profile:v", "high",
+        "-map", "[v]", "-map", "[a]", "-t", f"{dur}", "-c:v", "libx264", "-preset", c["preset"], "-crf", "18", "-profile:v", "high",
         "-g", "60", "-maxrate", "16M", "-bufsize", "32M", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
         "-c:a", "aac", "-b:a", "320k", "-ar", RATE, "-movflags", "+faststart", "-f", "mp4", part)
     part.rename(out)

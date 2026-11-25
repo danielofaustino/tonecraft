@@ -67,6 +67,7 @@ aside{height:100vh;background:#0e1012;border-left:1px solid var(--line);padding:
 #safe i{position:absolute;background:rgb(240 82 75/.22);display:block}
 #safe i:nth-child(1){inset:0 0 88.5% 0}#safe i:nth-child(2){inset:75% 0 0 0}#safe i:nth-child(3){left:86%;right:0;top:45%;bottom:25%}
 #count{position:absolute;inset:0;display:grid;place-items:center;font-size:40cqw;font-weight:700;text-shadow:0 0 24px #000;font-variant-numeric:tabular-nums}
+#paused{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:rgb(14 16 18/.82);color:var(--mut);font-size:14px;padding:20px}
 #badge{position:absolute;left:12px;top:12px;background:var(--rec);color:#fff;border-radius:5px;padding:3px 10px;font:600 13px/1.4 var(--mono);font-variant-numeric:tabular-nums}
 .meters{display:grid;grid-template-columns:64px 1fr 52px;gap:5px 10px;align-items:center;font-size:13px}
 .bar{height:9px;background:#22262b;border-radius:3px;overflow:hidden}
@@ -196,7 +197,7 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
 </main>
 
 <aside>
-  <div class="frame"><div id="stage" class="crop"><canvas id="bg" width="90" height="160"></canvas><canvas id="cam" width="1280" height="720" role="img" aria-label="Câmera ao vivo"></canvas><div id="ttl"></div><div id="safe" hidden><i></i><i></i><i></i></div><video id="vid" controls playsinline></video><div id="count" hidden></div><div id="badge" hidden></div></div></div>
+  <div class="frame"><div id="stage" class="crop"><canvas id="bg" width="90" height="160"></canvas><canvas id="cam" width="1280" height="720" role="img" aria-label="Câmera ao vivo"></canvas><div id="ttl"></div><div id="safe" hidden><i></i><i></i><i></i></div><video id="vid" controls playsinline></video><div id="count" hidden></div><div id="paused" hidden>Câmera pausada para<br>o computador trabalhar mais rápido</div><div id="badge" hidden></div></div></div>
   <div class="row" style="justify-content:space-between"><span class="mut" id="stagelabel">Câmera ao vivo</span><button id="back" hidden>Voltar à câmera</button></div>
   <div class="meters" id="meters"></div>
   <button id="clipl" hidden style="border-color:var(--rec);color:var(--rec);text-align:left;font-size:13px">Guitarra estourou. Baixe Global › USB Audio › REC LEVEL 1/2 na Ampero. Clique para limpar.</button>
@@ -283,7 +284,7 @@ es.onmessage=async e=>{S=JSON.parse(e.data);meter(S.levels||{});
   const r=S.rec,run=r!=='idle';$('count').hidden=r!=='countdown';$('count').textContent=S.value;$('badge').hidden=r!=='recording';$('badge').textContent='REC '+mmss(S.value);
   $('rec').textContent={idle:'Gravar',preparing:'Preparando…',countdown:'Cancelar',recording:'Parar',finishing:'Salvando…'}[r]||r;$('rec').className=run?'stop':'';$('rec').disabled=r==='preparing'||r==='finishing'||!!S.job;
   for(const b of['render','stems','cal','analyze','sim','write','cabs','match'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs)$('match').disabled=true;
-  $('cancel').hidden=!(S.job&&S.cancellable);if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');
+  $('cancel').hidden=!(S.job&&S.cancellable);$('paused').hidden=!S.paused;if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');
   if(S.rev!==rev){const first=rev<0;rev=S.rev;
     if(S.job)say(S.job+'…');else if(S.error)say(S.error,1);else if(S.job_error){const full=/(A\d+-\d) tem conteudo/.exec(S.job_error);if(full){$('odest').textContent=full[1];$('over').hidden=false;tlog('');say(full[1]+' já tem um patch: veja as opções abaixo do destino.');$('over').scrollIntoView({block:'center'})}else{say(S.job_error.replace(/^erro: /,''),1);tlog(S.job_error)}}
     if(!S.job&&!run){const o=S.job_result?.out||{};await refresh({track:o.track,tone:o.tone,take:!first&&S.take||undefined}).catch(()=>{});
