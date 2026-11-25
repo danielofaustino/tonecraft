@@ -23,8 +23,8 @@ Not affiliated with or endorsed by Hotone. "Hotone" and "Ampero" are trademarks 
 |---|---|
 | Patch write over USB on Linux | one patch written, read back and compared (models + knobs + name); 8 other patches re-read byte-identical |
 | Full read of 300 patches | works, size and index validated |
-| Capture, A/V sync, render | tested with synthetic backing; not yet with a guitar playing |
-| `calibrate`, live mode | not tested |
+| Capture, A/V sync, render | one real 20 s take (guitar + browser backing + webcam); both guide tracks agree within 1 ms; lip/hand sync not judged by eye |
+| `calibrate` (guitar vs backing latency) | not tested |
 | Gain / delay estimator | validated on synthetic guitar only (`tests/validate_estimator.py`); one real song run, not judged by ear |
 
 It does **not** recover the exact effect chain: it estimates gain class and delay and suggests amp/cab.

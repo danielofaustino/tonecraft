@@ -147,14 +147,15 @@ def start_audio(raw, src, snk):
     return p
 
 
-def start_video(out, dev, size, snk):
+def start_video(out, dev, size, src, snk):
     # -copyts + -ts abs: video e trilha-guia no mesmo relogio; nao usar -t (seria tempo absoluto)
     return subprocess.Popen(
         ["ffmpeg", "-hide_banner", "-v", "error", "-y", "-copyts",
          "-thread_queue_size", "512", "-f", "v4l2", "-ts", "abs", "-input_format", "mjpeg", "-framerate", "30",
          "-video_size", size, "-i", dev,
          "-thread_queue_size", "512", "-f", "pulse", "-sample_rate", str(RATE), "-channels", "2", "-i", f"{snk}.monitor",
-         "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "pcm_s16le", "-avoid_negative_ts", "make_zero", str(out)],
+         "-thread_queue_size", "512", "-f", "pulse", "-sample_rate", str(RATE), "-channels", "2", "-i", src,
+         "-map", "0:v", "-map", "1:a", "-map", "2:a", "-c:v", "copy", "-c:a", "pcm_f32le", "-avoid_negative_ts", "make_zero", str(out)],
         stdin=subprocess.DEVNULL, stderr=open(out.with_suffix(".log"), "w"))
 
 
@@ -182,10 +183,11 @@ def cmd_rec(a):
         set_ctrl(dev, **{k: int(v)})
     run("pw-metadata", "-n", "settings", "0", "clock.force-quantum", c["quantum"])
     aud = vid = play = None
-    t0 = time.time()
+    t0 = t_audio = time.time()
     try:
         aud = start_audio(take / "audio.f32", src, snk)
-        vid = start_video(take / "video.mkv", dev, c["size"], snk)
+        t_audio = time.time()
+        vid = start_video(take / "video.mkv", dev, c["size"], src, snk)
         time.sleep(1.5)
         for n in range(a.countdown, 0, -1):
             print(f"  {n}...", flush=True); time.sleep(1)
@@ -208,7 +210,8 @@ def cmd_rec(a):
             stop(p)
         subprocess.run(["pw-metadata", "-n", "settings", "0", "clock.force-quantum", "0"], capture_output=True)
     (take / "meta.json").write_text(json.dumps({"track": a.track, "rate": RATE, "channels": CH,
-                                                "rtl_ms": c["rtl_ms"], "size": c["size"]}, indent=1))
+                                                "rtl_ms": c["rtl_ms"], "size": c["size"],
+                                                "start_s": round(t0 - t_audio, 2)}, indent=1))
     report(take)
 
 
@@ -229,6 +232,8 @@ def db(x):
 
 def report(take):
     d = load(take)
+    if len(d) and np.abs(d[:, 8:]).max() < 1e-4:
+        print("\n  ATENCAO: nenhum backing saiu pela Ampero; o take so tem guitarra")
     print(f"\ntake {take}  ({len(d)/RATE:.1f}s)")
     for label, i in (("guitarra wet (USB 1/2)", (0, 1)), ("guitarra dry (USB 7/8)", (6, 7)), ("backing", (8, 9))):
         pk = db(np.abs(d[:, i]).max()) if len(d) else -180
@@ -252,20 +257,29 @@ def xlag(ref, sig):
     return (k - n if k > n // 2 else k), float(c[k] / (np.median(np.abs(c)) + 1e-20))
 
 
-def video_start(take, d):
-    """Instante (s, na linha do audio) em que comeca o video.mkv, por correlacao da trilha-guia."""
-    mkv = take / "video.mkv"
-    raw = subprocess.run(["ffmpeg", "-v", "quiet", "-i", str(mkv), "-map", "0:a", "-ac", "1", "-f", "f32le", "-"],
+def guide(mkv, n):
+    """Trilha-guia n do video (0 = backing, 1 = guitarra) e o instante em que ela comeca."""
+    raw = subprocess.run(["ffmpeg", "-v", "quiet", "-i", str(mkv), "-map", f"0:a:{n}", "-ac", "1", "-f", "f32le", "-"],
                          capture_output=True).stdout
-    g = np.frombuffer(raw, "<f4")
-    first = float(run("ffprobe", "-v", "quiet", "-select_streams", "a", "-show_entries", "packet=pts_time",
-                      "-of", "csv=p=0", "-read_intervals", "%+#1", mkv).split()[0].strip(","))
-    if len(g) < RATE or np.abs(g).max() < 1e-4:
-        die("trilha-guia muda: nao da para sincronizar (o backing precisa sair pela Ampero)")
-    lag, q = xlag(d[:, 8:].mean(1), g)
-    if q < 20:
-        die(f"sincronismo duvidoso (nitidez {q:.0f})")
-    return lag / RATE - first
+    pts = subprocess.run(["ffprobe", "-v", "quiet", "-select_streams", f"a:{n}", "-show_entries", "packet=pts_time",
+                          "-of", "csv=p=0", "-read_intervals", "%+#1", str(mkv)], capture_output=True, text=True).stdout.split()
+    return np.frombuffer(raw, "<f4"), float(pts[0].strip(",")) if pts else 0.0
+
+
+def video_start(take, d):
+    """Instante (s, na linha do audio) em que comeca o video.mkv, por correlacao da melhor trilha-guia."""
+    best = (0.0, None, "nenhuma")
+    for n, ref, name in ((0, d[:, 8:].mean(1), "backing"), (1, d[:, :8].sum(1), "guitarra")):
+        g, first = guide(take / "video.mkv", n)
+        if len(g) < RATE or np.abs(g).max() < 1e-4 or np.abs(ref).max() < 1e-4:
+            continue
+        lag, q = xlag(ref, g)
+        if q > best[0]: best = (q, lag / RATE - first, name)
+    q, t, name = best
+    if t is None: die("trilhas-guia mudas: nao da para sincronizar (toque a guitarra ou o backing pela Ampero)")
+    if q < 20: die(f"sincronismo duvidoso pela {name} (nitidez {q:.0f})")
+    print(f"  sincronizado pela trilha {name} (nitidez {q:.0f}, video comeca em {t:.3f}s)")
+    return t
 
 
 def stems(take, rtl_ms):
@@ -323,7 +337,9 @@ def cmd_render(a):
     c = cfg(); take = pick(a.take); d = load(take)
     OUT.mkdir(exist_ok=True)
     vs = video_start(take, d) + c["video_offset_ms"] / 1000 + a.nudge / 1000
-    start = max(a.start, vs, 0.0)
+    meta = json.loads((take / "meta.json").read_text()) if (take / "meta.json").exists() else {}
+    begin = a.start if a.start is not None else meta.get("start_s", 0.0)     # padrao: pula a contagem
+    start = max(begin, vs, 0.0)
     dur = (a.end or len(d) / RATE) - start
     dur = min(dur, video_pts(take / "video.mkv")[-1] + vs - start)
     if dur <= 0: die("trecho vazio")
@@ -342,8 +358,10 @@ def cmd_render(a):
                           f"{pre},{tgt}:print_format=json[o]", "-map", "[o]", "-f", "null", "-"], capture_output=True, text=True).stderr
     m = json.loads(re.search(r"\{[^{}]*input_i[^{}]*\}", log).group(0))
     if "inf" in m["input_i"]: die("audio mudo no trecho")
-    ln = (f"{tgt}:linear=true:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:"
-          f"measured_thresh={m['input_thresh']}:offset={m['target_offset']}")
+    gain = c["lufs"] - float(m["input_i"])       # ganho fixo: o loudnorm vira dinamico se LRA ou pico passam do alvo
+    ln = f"volume={gain:.2f}dB,aresample=192000,alimiter=limit={10**(-1.5/20):.4f}:attack=2:release=60:level=false"
+    over = float(m["input_tp"]) + gain + 1.5
+    if over > 3: print(f"  nota: limitador vai segurar ate {over:.1f} dB de pico")
     out = OUT / f"{take.name}-{a.layout}.mp4"
     n = 1 if a.mix else 2
     run("ffmpeg", "-v", "error", "-y", *audio_in, "-ss", f"{start - vs:.6f}", "-t", f"{dur}", "-i", take / "video.mkv",
@@ -393,7 +411,7 @@ def main():
     s = sp.add_parser("render", help="gera o mp4 1080x1920"); s.add_argument("take", nargs="?")
     s.add_argument("--layout", choices=["rot-cw", "rot-ccw", "crop", "blur"], default="crop")
     s.add_argument("--crop-x", type=float, default=0.5, help="0=esquerda 1=direita"); s.add_argument("--title")
-    s.add_argument("--start", type=float, default=0); s.add_argument("--end", type=float)
+    s.add_argument("--start", type=float, help="s; padrao: fim da contagem"); s.add_argument("--end", type=float)
     s.add_argument("--guitar", type=float, default=0, help="dB"); s.add_argument("--backing", type=float, default=0, help="dB")
     s.add_argument("--nudge", type=float, default=0, help="ms, >0 atrasa o video"); s.add_argument("--mix", help="wav mixado no Ardour (mesma linha do tempo dos stems)")
     s.set_defaults(f=cmd_render)
