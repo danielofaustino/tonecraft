@@ -76,7 +76,7 @@ aside{height:100vh;background:#0e1012;border-left:1px solid var(--line);padding:
 #rec{font-size:17px;font-weight:700;padding:12px;background:var(--rec);border-color:var(--rec);color:#fff;width:100%}
 #rec:hover:not(:disabled){background:#ff6a63}
 #rec.stop{background:#fff;color:#111;border-color:#fff}
-#msg{position:fixed;left:24px;bottom:20px;max-width:min(60ch,50vw);background:#2a2f35;border:1px solid var(--line);border-radius:8px;padding:10px 14px;white-space:pre-wrap;z-index:5}
+#msg{position:fixed;left:24px;bottom:20px;max-width:min(60ch,50vw);background:#2a2f35;border:1px solid var(--line);border-radius:8px;padding:10px 14px;white-space:pre-wrap;z-index:5;display:flex;gap:14px;align-items:center}
 #msg.err{border-color:var(--rec)}#msg[hidden]{display:none}
 label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--mut)}
 [hidden]{display:none!important}
@@ -140,7 +140,9 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <p class="hint" style="margin-top:0">Separa a guitarra da música e sugere um patch. Estima ganho e delay; não detecta modulação, wah, reverb nem microfone. Ouça antes de confiar.</p>
   <div class="form">
     <label for="ttrack">Música</label><select id="ttrack"></select><span></span>
-    <label for="ta">Trecho (s)</label><div class="row"><input type="number" id="ta" min="0" placeholder="início" style="width:90px" aria-label="início"><input type="number" id="tz" min="0" placeholder="fim" style="width:90px" aria-label="fim"></div><span></span>
+    <label for="ta">Trecho</label><div><audio id="tau" controls preload="metadata" style="width:100%"></audio>
+      <div class="row" style="margin-top:8px"><input type="text" id="ta" value="0:00" size="5" aria-label="Início do trecho"><button id="tset">Início aqui</button><input type="text" id="tz" value="1:00" size="5" aria-label="Fim do trecho"><button id="zset">Fim aqui</button><button id="tplay">Ouvir trecho</button></div>
+      <p class="hint" id="test" style="margin:8px 0 0"></p></div><span></span>
     <label for="amp">Amp, se souber</label><input type="text" id="amp" placeholder="Marshall JCM800"><span></span>
     <label for="cab">Caixa, se souber</label><input type="text" id="cab"><span></span>
     <label for="drive">Drive, se souber</label><input type="text" id="drive" placeholder="Klon Centaur"><span></span>
@@ -163,19 +165,19 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <div class="meters" id="meters"></div>
   <button id="rec">Gravar</button>
 </aside>
-<div id="msg" role="status" hidden></div>
+<div id="msg" role="status" hidden><span id="msgt"></span><button id="cancel" hidden>Cancelar</button></div>
 
 <script>
 const $=id=>document.getElementById(id), el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
 let lib={tracks:[],takes:[],outs:[],tones:[],blank:[],config:{}}, S={rec:'idle'}, rev=-1, wv=null, msgT;
 async function post(path,body={}){const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({error:'sem resposta'}));if(!r.ok)throw Error(j.error||r.status);return j}
-function say(t,err){clearTimeout(msgT);$('msg').textContent=t;$('msg').className=err?'err':'';$('msg').hidden=!t;if(t&&!S.job)msgT=setTimeout(()=>$('msg').hidden=true,err?12000:5000)}
+function say(t,err){clearTimeout(msgT);$('msgt').textContent=t;$('msg').className=err?'err':'';$('msg').hidden=!t;if(t&&!S.job)msgT=setTimeout(()=>$('msg').hidden=true,err?12000:5000)}
 const go=(p,b)=>post(p,b).catch(e=>say(e.message,1));
 const mmss=s=>s==null?'':`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 
 /* abas */
-function tab(n){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab===n);for(const s of document.querySelectorAll('main section'))s.hidden=s.id!==n;if(n!=='musica'){$('yt').hidden=true;$('yt').src='about:blank'}if(n==='final')loadWave();history.replaceState(null,'','#'+n)}
+function tab(n){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab===n);for(const s of document.querySelectorAll('main section'))s.hidden=s.id!==n;if(n!=='musica'){$('yt').hidden=true;$('yt').src='about:blank'}if(n==='final')loadWave();if(n==='timbre')tsong();else $('tau').pause();history.replaceState(null,'','#'+n)}
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>tab(b.dataset.tab);
 
 /* musica */
@@ -188,7 +190,7 @@ function show(list){$('results').replaceChildren(...list.map(v=>el('div',{classN
 /* biblioteca */
 function fill(sel,items,keep,extra){const v=keep??sel.value;sel.replaceChildren(...(extra?[el('option',{value:'',textContent:extra})]:[]),...items.map(x=>el('option',{value:x,textContent:x.replace(/\.wav$/,'').replaceAll('_',' ')})));if([...sel.options].some(o=>o.value===v))sel.value=v}
 async function refresh(pick={}){lib=await post('library');
-  fill($('track'),lib.tracks,pick.track,'Sem backing (ao vivo)');fill($('ttrack'),lib.tracks,pick.track);fill($('take'),lib.takes,pick.take);fill($('tone'),lib.tones.map(t=>t.name),pick.tone);
+  fill($('track'),lib.tracks,pick.track,'Sem backing (ao vivo)');fill($('ttrack'),lib.tracks,pick.track);if(!$('timbre').hidden)tsong();fill($('take'),lib.takes,pick.take);fill($('tone'),lib.tones.map(t=>t.name),pick.tone);
   $('tracks').replaceChildren(...lib.tracks.map(t=>el('div',{className:'item track'},el('b',{textContent:t.replace(/\.wav$/,'').replaceAll('_',' ')}),el('button',{textContent:'Gravar com esta',onclick(){$('track').value=t;tab('gravar')}}))));
   if(!lib.tracks.length)$('tracks').textContent='Nenhuma ainda. Busque acima e clique em Usar.';
   $('outs').replaceChildren(...lib.outs.map(o=>el('div',{className:'item track'},el('b',{textContent:o}),el('div',{className:'row'},el('button',{textContent:'Assistir',onclick:()=>play(o)}),el('button',{textContent:'Baixar',onclick(){location.href=`/media/out/${o}?dl=1`}})))));
@@ -226,7 +228,7 @@ for(const [k,n,lo,hi,v] of[['autofocus','Foco automático',0,1,1],['focus','Foco
   const r=el('input',{type:'range',min:lo,max:hi,value:v,id:'c_'+k,step:k==='auto_exposure'?2:1}),o=el('output',{textContent:v});r.oninput=()=>o.textContent=r.value;r.onchange=()=>go('cam',{ctrl:k,value:+r.value});$('cams').append(el('label',{textContent:n,htmlFor:'c_'+k}),r,o)}
 
 /* gravar */
-$('rec').onclick=()=>{if(S.rec!=='idle')return go('rec/stop');live();$('au').pause();$('yt').src='about:blank';$('yt').hidden=true;go('rec/start',{track:$('track').value||null,seconds:+$('secs').value||null,countdown:+$('cd').value})};
+$('rec').onclick=()=>{if(S.rec!=='idle')return go('rec/stop');live();$('au').pause();$('tau').pause();$('yt').src='about:blank';$('yt').hidden=true;go('rec/start',{track:$('track').value||null,seconds:+$('secs').value||null,countdown:+$('cd').value})};
 
 /* medidores */
 const M={wet:'Guitarra',dry:'Seca',backing:'Backing'},bars={};
@@ -240,14 +242,15 @@ es.onmessage=async e=>{S=JSON.parse(e.data);meter(S.levels||{});
   const r=S.rec,run=r!=='idle';$('count').hidden=r!=='countdown';$('count').textContent=S.value;$('badge').hidden=r!=='recording';$('badge').textContent='REC '+mmss(S.value);
   $('rec').textContent={idle:'Gravar',preparing:'Preparando…',countdown:'Cancelar',recording:'Parar',finishing:'Salvando…'}[r]||r;$('rec').className=run?'stop':'';$('rec').disabled=r==='preparing'||r==='finishing'||!!S.job;
   for(const b of['render','stems','cal','analyze','sim','write'])$(b).disabled=run||!!S.job;
+  $('cancel').hidden=!(S.job&&S.cancellable);if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');
   if(S.rev!==rev){const first=rev<0;rev=S.rev;
     if(S.job)say(S.job+'…');else if(S.error)say(S.error,1);else if(S.job_error){say(S.job_error,1);tlog(S.job_error)}
-    if(!S.job&&!run){const o=S.job_result?.out||{};await refresh({track:o.track,take:!first&&S.take||undefined}).catch(()=>{});
+    if(!S.job&&!run){const o=S.job_result?.out||{};await refresh({track:o.track,tone:o.tone,take:!first&&S.take||undefined}).catch(()=>{});
       if(!first&&lastRec!=='idle'&&S.take){tab('final')}
-      if(!first&&S.job_result){if(o.track){say('Backing pronto.');tab('gravar')}else if(o.video){say('Vídeo pronto.');play(o.video)}else{say(S.job_result.label+': concluído.');tlog(typeof o==='string'?o:'')}}}
+      if(!first&&S.job_result?.cancelled)say('Cancelado.');else if(!first&&S.job_result){if(o.track){say('Backing pronto.');tab('gravar')}else if(o.tone){say('Análise concluída.');tlog(o.log)}else if(o.video){say('Vídeo pronto.');play(o.video)}else{say(S.job_result.label+': concluído.');tlog(typeof o==='string'?o:'')}}}
     lastRec=r}
   else if(r!=='idle')lastRec=r};
-es.onerror=()=>say('Sem conexão com o guitarreel-ui. Ele ainda está aberto no terminal?',1);
+es.onerror=()=>es.readyState===2?setTimeout(()=>location.reload(),2000):say('Sem conexão com o guitarreel-ui. Ele ainda está aberto no terminal?',1);
 
 /* finalizar */
 async function loadWave(){const t=$('take').value;if(!t){wv=null;draw();return}if(wv?.t===t){draw();return}try{wv=await post('wave',{take:t});wv.t=t;for(const i of['st','en'])$(i).max=wv.seconds;$('st').value=wv.start;$('en').value=wv.seconds;lab('st');lab('en');draw()}catch(e){say(e.message,1)}}
@@ -259,8 +262,14 @@ $('render').onclick=()=>{if(+$('en').value<=+$('st').value)return say('O fim pre
 $('stems').onclick=()=>go('stems',{take:$('take').value});$('cal').onclick=()=>go('calibrate');
 
 /* timbre */
+const secs=t=>{const m=/^\s*(?:(\d+):)?(\d+(?:[.,]\d+)?)\s*$/.exec(t);return m?(+(m[1]||0))*60+ +m[2].replace(',','.'):NaN},seg=()=>[secs($('ta').value),secs($('tz').value)];
+function est(){const[a,z]=seg(),d=z-a;$('test').textContent=!(d>0)?'Use o formato minutos:segundos, com o fim depois do início.':d>300?'Trecho longo demais: o máximo é 5 min.':d<5?'Trecho curto demais: o mínimo é 5 s.':`Trecho de ${mmss(d)}; a análise leva cerca de ${mmss(Math.max(15,d*1.1))}. Escolha onde a guitarra aparece bem; 30 a 60 s bastam.`}
+function tsong(){const t=$('ttrack').value,a=$('tau');if(!t||a.dataset.t===t)return;a.dataset.t=t;a.src='/media/track/'+encodeURIComponent(t);a.onloadedmetadata=()=>{$('ta').value='0:00';$('tz').value=mmss(Math.min(60,a.duration));est()}}
+$('ttrack').onchange=tsong;for(const i of['ta','tz'])$(i).oninput=est;$('tset').onclick=()=>{$('ta').value=mmss($('tau').currentTime);est()};$('zset').onclick=()=>{$('tz').value=mmss($('tau').currentTime);est()};
+let tstop=0;$('tplay').onclick=()=>{const[a,z]=seg();if(!(z>a))return est();tstop=z;$('tau').currentTime=a;$('tau').play()};$('tau').ontimeupdate=()=>{if(tstop&&$('tau').currentTime>=tstop){$('tau').pause();tstop=0}};$('tau').onseeking=()=>{if($('tau').currentTime>tstop)tstop=0};
+$('cancel').onclick=()=>{$('cancel').hidden=true;go('job/cancel')};est();
 const tlog=t=>{$('tlog').textContent=t;$('tlog').hidden=!t};
-$('analyze').onclick=()=>{tlog('');go('tone/analyze',{track:$('ttrack').value,start:$('ta').value,end:$('tz').value,amp:$('amp').value,cab:$('cab').value,drive:$('drive').value,reverb:$('rv').checked})};
+$('analyze').onclick=()=>{const[a,z]=seg();if(!(z-a>=5&&z-a<=300))return say('Escolha um trecho de 5 s a 5 min (ex.: 1:20 a 2:10).',1);$('tau').pause();tlog('');go('tone/analyze',{track:$('ttrack').value,start:a,end:z,amp:$('amp').value,cab:$('cab').value,drive:$('drive').value,reverb:$('rv').checked})};
 function plan(){const t=lib.tones.find(t=>t.name===$('tone').value);$('plan').replaceChildren();if(!t){$('plan').textContent='Nenhum plano ainda.';return}const a=t.plan.analysis;
   $('plan').append(el('p',{className:'hint',textContent:`Ganho ${a.gain} (confiança ${a.gain_confidence}); delay ${a.delay_ms?a.delay_ms+' ms':'não detectado'}. Não estimado: ${t.plan.nao_estimado.join(', ')}.`}),
   el('table',{},el('tr',{},...['Bloco','Modelo','Ajustes','Motivo'].map(h=>el('th',{textContent:h}))),...t.plan.blocks.map(b=>el('tr',{},el('td',{textContent:b.category}),el('td',{textContent:b.model}),el('td',{textContent:b.knobs.map(k=>`${k.name} ${k.value}`).join(', ')}),el('td',{className:'mut',textContent:b.why})))))}

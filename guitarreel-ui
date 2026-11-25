@@ -128,7 +128,7 @@ class Meters:
 
 
 CAM, METERS = Camera(), Meters()
-STATE = {"rec": "idle", "value": 0, "take": None, "job": None, "job_error": None, "job_result": None, "error": None, "rev": 0}
+STATE = {"rec": "idle", "value": 0, "take": None, "job": None, "job_error": None, "job_result": None, "error": None, "rev": 0, "progress": None, "cancellable": False}
 HALT = threading.Event()
 GATE = threading.Lock()
 
@@ -165,20 +165,62 @@ def rec_start(track, seconds, countdown):
 
 
 # ---------- tarefas (subprocessos) ----------
-def job(label, cmd, parse=None):
-    claim(job=label)
+JOB = {"proc": None, "cancelled": False}
+
+
+def job(label, cmd, parse=None, cancellable=True):
+    claim(job=label, progress=None, cancellable=cancellable)
+    JOB.update(proc=None, cancelled=False)
+    had = {p.name for p in gr.TRACKS.iterdir()}
+    had_parts = {p.name for p in gr.OUT.glob("*.part")}
+
+    def watch(err, tail):       # barra do Demucs no stderr: "  42%|####  | 19/45 [00:21<00:29, ...]"
+        line = b""
+        while c := err.read(1):
+            if c not in b"\r\n": line += c; continue
+            t = line.decode("utf-8", "replace"); line = b""
+            if m := re.match(r"\s*(\d+)%\|.*<([\d:]+)", t): STATE["progress"] = f"{m[1]}%, faltam {m[2]}"
+            elif t.strip(): tail.append(t); del tail[:-4]
+        if line: tail.append(line.decode("utf-8", "replace"))
 
     def work():
+        tail = []
         try:
-            r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=ROOT)
-            if r.returncode:
-                raise Fail("\n".join((r.stderr or r.stdout).strip().splitlines()[-4:])[-600:])
-            bump(job_result={"label": label, "out": parse(r.stdout) if parse else r.stdout.strip()[-3000:]})
+            p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+                                 stdin=subprocess.DEVNULL, cwd=ROOT, start_new_session=True)
+            JOB["proc"] = p
+            if JOB["cancelled"]: kill_job(p)        # clicou em cancelar antes de o processo existir
+            w = threading.Thread(target=watch, args=(p.stderr, tail), daemon=True); w.start()
+            out = p.stdout.read().decode("utf-8", "replace")
+            p.wait(); w.join(2)
+            if JOB["cancelled"]:
+                for d, old, pat in ((gr.TRACKS, had, "*"), (gr.OUT, had_parts, "*.part")):      # so o que esta tarefa criou
+                    for f in d.glob(pat):
+                        if f.name not in old and f.is_file(): f.unlink()
+                return bump(job_result={"label": label, "cancelled": True, "out": ""})
+            if p.returncode: raise Fail("\n".join(tail or out.strip().splitlines()[-4:])[-600:])
+            bump(job_result={"label": label, "out": parse(out) if parse else out.strip()[-3000:]})
         except Exception as e:
             bump(job_error=str(e))
         finally:
-            bump(job=None)
+            JOB["proc"] = None
+            bump(job=None, progress=None, cancellable=False)
     threading.Thread(target=work, daemon=True).start()
+
+
+def kill_job(p):
+    def go(sig):
+        try: os.killpg(p.pid, sig)
+        except ProcessLookupError: pass
+    go(signal.SIGTERM)
+    threading.Timer(4, lambda: p.poll() is None and go(signal.SIGKILL)).start()
+
+
+def job_cancel():
+    if not STATE["job"]: return
+    if not STATE["cancellable"]: raise Fail("esta tarefa nao pode ser interrompida no meio")
+    JOB["cancelled"] = True
+    if JOB["proc"]: kill_job(JOB["proc"])
 
 
 def num(v, lo, hi, name):
@@ -258,6 +300,7 @@ def api(path, b):
     elif path == "rec/start":
         rec_start(b.get("track"), num(b["seconds"], 1, 1800, "duracao") if b.get("seconds") else None, int(num(b.get("countdown", 4), 0, 15, "contagem")))
     elif path == "rec/stop": HALT.set()
+    elif path == "job/cancel": job_cancel()
     elif path == "cam":
         k = b.get("ctrl")
         if k not in gr.CTRL or k == "exposure_dynamic_framerate": raise Fail("controle invalido")
@@ -275,22 +318,24 @@ def api(path, b):
         if str(b.get("title") or "").strip(): cmd += [f"--title={str(b['title']).strip()[:80]}"]
         job("Gerando o video", cmd, lambda o: {"video": re.search(r"([\w.\-]+\.mp4)", o).group(1), "log": o.strip()})
     elif path == "stems": job("Exportando stems", [ROOT / "guitarreel", "stems", safe(gr.TAKES, b.get("take"))])
-    elif path == "calibrate": job("Calibrando latencia", [ROOT / "guitarreel", "calibrate"])
+    elif path == "calibrate": job("Calibrando latencia", [ROOT / "guitarreel", "calibrate"], cancellable=False)      # restaura o quantum no fim
     elif path == "tone/analyze":
         cmd = [ROOT / "guitartone", "analyze", safe(gr.TRACKS, b.get("track"), ".wav")]
-        for k in ("start", "end"):
-            if b.get(k) not in (None, ""): cmd += [f"--{k}", num(b[k], 0, 36000, k)]
+        a, z = num(b.get("start"), 0, 36000, "inicio"), num(b.get("end"), 0, 36000, "fim")
+        if not 5 <= z - a <= 300: raise Fail("escolha um trecho de 5 s a 5 min")
+        cmd += ["--start", a, "--end", z]
         for k in ("amp", "cab", "drive"):
             if str(b.get(k) or "").strip(): cmd += [f"--{k}={str(b[k]).strip()[:60]}"]
         if b.get("reverb"): cmd += ["--reverb"]
-        job("Analisando o timbre (alguns minutos)", cmd)
+        job("Analisando o timbre", cmd, lambda o: {"tone": Path(re.search(r"plano: (.+)/plan\.json", o).group(1)).name, "log": o.strip()[-2000:]})
     elif path == "tone/apply":
         # sem --overwrite nem --force-firmware: as travas do guitartone decidem
         plan = safe(gr.ROOT / "tones", b.get("tone")) / "plan.json"
         if not re.fullmatch(r"A(60|[1-5]?\d)-[1-5]", b.get("dest", "")) : raise Fail("destino invalido (ex.: A58-2)")
         name = str(b.get("name") or "").strip()
         if not re.fullmatch(r"[A-Za-z0-9 ][ -~]{0,15}", name): raise Fail("nome: ate 16 caracteres sem acento")
-        job("Gravando na Ampero" if b.get("write") else "Simulando", [ROOT / "guitartone", "apply", plan, b["dest"], name, *(["--write"] if b.get("write") else [])])
+        job("Gravando na Ampero" if b.get("write") else "Simulando", [ROOT / "guitartone", "apply", plan, b["dest"], name, *(["--write"] if b.get("write") else [])],
+            cancellable=not b.get("write"))        # interromper SysEx no meio pode travar a pedaleira
     else: raise Fail("rota desconhecida")
     return {"ok": True}
 
@@ -389,6 +434,7 @@ if __name__ == "__main__":
     except KeyboardInterrupt: pass
     finally:
         HALT.set()
+        if STATE["job"] and STATE["cancellable"]: job_cancel()
         for _ in range(60):
             if STATE["rec"] == "idle": break
             time.sleep(0.2)

@@ -407,13 +407,14 @@ def cmd_render(a):
     out, k = OUT / f"{take.name}-{a.layout}.mp4", 2
     while out.exists():                     # nunca sobrescreve um video pronto
         out, k = OUT / f"{take.name}-{a.layout}-{k}.mp4", k + 1
-    n = 1 if a.mix else 2
+    n, part = (1 if a.mix else 2), out.with_suffix(".mp4.part")      # so vira .mp4 se terminar
     run("ffmpeg", "-v", "error", "-y", *audio_in, "-ss", f"{start - vs:.6f}", "-t", f"{dur}", "-i", take / "video.mkv",
         "-filter_complex", f"{pre},{ln},aresample={RATE},afade=t=out:st={max(dur-0.5,0):.3f}:d=0.5[a];"
         f"[{n}:v]null[vin];[vin]{vf(a.layout, a.title, a.crop_x)},fade=t=out:st={max(dur-0.5,0):.3f}:d=0.5[v]",
         "-map", "[v]", "-map", "[a]", "-t", f"{dur}", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-profile:v", "high",
         "-g", "60", "-maxrate", "16M", "-bufsize", "32M", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
-        "-c:a", "aac", "-b:a", "320k", "-ar", RATE, "-movflags", "+faststart", out)
+        "-c:a", "aac", "-b:a", "320k", "-ar", RATE, "-movflags", "+faststart", "-f", "mp4", part)
+    part.rename(out)
     print(f"{out}  {dur:.1f}s  {out.stat().st_size/1e6:.1f} MB")
     if dur > 180: print("  aviso: > 3 min nao entra como YouTube Short")
     elif dur > 60: print("  nota: Stories do Instagram divide/corta acima de 60s; Reels, Shorts e TikTok ok")
