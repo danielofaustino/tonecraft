@@ -273,7 +273,8 @@ def library():
         tones.append({"name": p.parent.name, "plan": json.loads(p.read_text())})
     blank = []
     for p in ls(gr.ROOT / "backups", "*/resumo.json")[:1]:
-        blank = json.loads(p.read_text()).get("vazios", [])
+        used = {x.name.rsplit("-", 2)[0] for x in (gr.ROOT / "backups").glob("A*-*.bin")}     # ja recebeu tentativa de gravacao
+        blank = [x for x in json.loads(p.read_text()).get("vazios", []) if x not in used]
     return {"tracks": [x.name for x in ls(gr.TRACKS, "*.wav")], "takes": [x.parent.name for x in ls(gr.TAKES, "*/audio.f32")],
             "outs": [x.name for x in ls(gr.OUT, "*.mp4")], "tones": tones, "blank": blank, "config": gr.cfg(), "guitars": guitars.load(),
             "voicings": [{"key": k, "label": l} for k, l, _ in guitars.voicings(guitars.active())], "cabs": (gr.ROOT / "cabs.json").exists()}
@@ -359,12 +360,12 @@ def api(path, b):
         if b.get("key") not in [k for k, *_ in guitars.voicings(guitars.active())]: raise Fail("posicao invalida")
         job("Medindo a guitarra: toque agora", [ROOT / "guitarreel", "measure", b["key"], "--seconds", "10"])
     elif path == "tone/apply":
-        # sem --overwrite nem --force-firmware: as travas do guitartone decidem
+        # nunca --force-firmware; --overwrite so com confirmacao propria na interface (o guitartone faz backup antes)
         plan = safe(gr.ROOT / "tones", b.get("tone")) / "plan.json"
         if not re.fullmatch(r"A(60|[1-5]?\d)-[1-5]", b.get("dest", "")) : raise Fail("destino invalido (ex.: A58-2)")
         name = str(b.get("name") or "").strip()
         if not re.fullmatch(r"[A-Za-z0-9 ][ -~]{0,15}", name): raise Fail("nome: ate 16 caracteres sem acento")
-        job("Gravando na Ampero" if b.get("write") else "Simulando", [ROOT / "guitartone", "apply", plan, b["dest"], name, *(["--write"] if b.get("write") else [])],
+        job("Gravando na Ampero" if b.get("write") else "Simulando", [ROOT / "guitartone", "apply", plan, b["dest"], name, *(["--write"] if b.get("write") else []), *(["--overwrite"] if b.get("write") and b.get("overwrite") is True else [])],
             cancellable=not b.get("write"))        # interromper SysEx no meio pode travar a pedaleira
     else: raise Fail("rota desconhecida")
     return {"ok": True}

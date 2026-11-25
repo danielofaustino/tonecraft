@@ -76,7 +76,7 @@ aside{height:100vh;background:#0e1012;border-left:1px solid var(--line);padding:
 #rec{font-size:17px;font-weight:700;padding:12px;background:var(--rec);border-color:var(--rec);color:#fff;width:100%}
 #rec:hover:not(:disabled){background:#ff6a63}
 #rec.stop{background:#fff;color:#111;border-color:#fff}
-#msg{position:fixed;left:24px;bottom:20px;max-width:min(60ch,50vw);background:#2a2f35;border:1px solid var(--line);border-radius:8px;padding:10px 14px;white-space:pre-wrap;z-index:5;display:flex;gap:14px;align-items:center}
+#msg{position:fixed;left:32px;top:14px;box-shadow:0 6px 24px rgb(0 0 0/.5);max-width:min(60ch,50vw);background:#2a2f35;border:1px solid var(--line);border-radius:8px;padding:10px 14px;white-space:pre-wrap;z-index:5;display:flex;gap:14px;align-items:center}
 #msg.err{border-color:var(--rec)}#msg[hidden]{display:none}
 label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--mut)}
 [hidden]{display:none!important}
@@ -181,10 +181,11 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <p class="row"><button id="cabs">Medir caixas e IRs (4 min, uma vez)</button><button class="pri" id="match">Ajustar por reamp</button></p>
   <div id="mres"></div>
   <h2>Gravar o patch</h2>
-  <div class="row"><input type="text" id="dest" list="blank" placeholder="Destino: A58-2" size="14" aria-label="Destino"><datalist id="blank"></datalist><input type="text" id="pname" maxlength="16" placeholder="Nome do patch" size="18" aria-label="Nome do patch">
+  <div class="row"><select id="blank" aria-label="Slots livres"></select><input type="text" id="dest" placeholder="A58-1" size="8" aria-label="Destino"><input type="text" id="pname" maxlength="16" placeholder="Nome do patch" size="18" aria-label="Nome do patch">
     <button id="sim">Simular</button><button id="write">Gravar na Ampero</button></div>
   <p class="row" id="confirm" hidden><span>Gravar em <b id="cdest"></b>? Edições não salvas na pedaleira se perdem.</span><button class="pri" id="yes">Sim, gravar</button><button id="no">Cancelar</button></p>
   <p class="hint">Só grava em slot vazio (confere o conteúdo, não o nome), faz backup antes e lê de volta.</p>
+  <p class="row" id="over" hidden><span><b id="odest"></b> já tem um patch. Sobrescrever apaga o que está lá (o backup já foi salvo em backups/).</span><button id="oyes">Sobrescrever</button><button id="ono">Escolher outro</button></p>
   <pre id="tlog" hidden></pre>
 </section>
 </main>
@@ -195,7 +196,7 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <div class="meters" id="meters"></div>
   <button id="rec">Gravar</button>
 </aside>
-<div id="msg" role="status" hidden><span id="msgt"></span><button id="cancel" hidden>Cancelar</button></div>
+<div id="msg" role="status" hidden><span id="msgt"></span><button id="cancel" hidden>Cancelar</button><button id="close" aria-label="Fechar aviso">✕</button></div>
 
 <script>
 const $=id=>document.getElementById(id), el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
@@ -224,7 +225,7 @@ async function refresh(pick={}){lib=await post('library');
   $('tracks').replaceChildren(...lib.tracks.map(t=>el('div',{className:'item track'},el('b',{textContent:t.replace(/\.wav$/,'').replaceAll('_',' ')}),el('button',{textContent:'Gravar com esta',onclick(){$('track').value=t;tab('gravar')}}))));
   if(!lib.tracks.length)$('tracks').textContent='Nenhuma ainda. Busque acima e clique em Usar.';
   $('outs').replaceChildren(...lib.outs.map(o=>el('div',{className:'item track'},el('b',{textContent:o}),el('div',{className:'row'},el('button',{textContent:'Assistir',onclick:()=>play(o)}),el('button',{textContent:'Baixar',onclick(){location.href=`/media/out/${o}?dl=1`}})))));
-  $('blank').replaceChildren(...lib.blank.map(x=>el('option',{value:x})));$('rtl').textContent=lib.config.rtl_ms||'não calibrado, 0';plan();if(!$('final').hidden)loadWave()}
+  $('blank').replaceChildren(el('option',{value:'',textContent:'Slots livres…'}),...lib.blank.map(x=>el('option',{value:x,textContent:x})));if(!$('dest').value&&lib.blank.length)$('dest').value=lib.blank.at(-1);$('rtl').textContent=lib.config.rtl_ms||'não calibrado, 0';plan();if(!$('final').hidden)loadWave()}
 
 /* palco */
 /* um unico stream MJPEG lido aqui e desenhado em canvas (dois <img> no mesmo stream derrubam um ao outro no Chrome) */
@@ -274,7 +275,7 @@ es.onmessage=async e=>{S=JSON.parse(e.data);meter(S.levels||{});
   for(const b of['render','stems','cal','analyze','sim','write','cabs','match'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs)$('match').disabled=true;
   $('cancel').hidden=!(S.job&&S.cancellable);if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');
   if(S.rev!==rev){const first=rev<0;rev=S.rev;
-    if(S.job)say(S.job+'…');else if(S.error)say(S.error,1);else if(S.job_error){say(S.job_error,1);tlog(S.job_error)}
+    if(S.job)say(S.job+'…');else if(S.error)say(S.error,1);else if(S.job_error){const full=/(A\d+-\d) tem conteudo/.exec(S.job_error);if(full){$('odest').textContent=full[1];$('over').hidden=false;tlog('');say(full[1]+' já tem um patch: veja as opções abaixo do destino.');$('over').scrollIntoView({block:'center'})}else{say(S.job_error.replace(/^erro: /,''),1);tlog(S.job_error)}}
     if(!S.job&&!run){const o=S.job_result?.out||{};await refresh({track:o.track,tone:o.tone,take:!first&&S.take||undefined}).catch(()=>{});
       if(!first&&lastRec!=='idle'&&S.take){tab('final')}
       if(!first&&S.job_result?.cancelled)say('Cancelado.');else if(!first&&S.job_result){if(o.track){say('Backing pronto.');tab('gravar')}else if(o.tone){say('Análise concluída.');tlog(o.log)}else if(o.video){say('Vídeo pronto.');play(o.video)}else{say(S.job_result.label+': concluído.');tlog(typeof o==='string'?o:'')}}}
@@ -326,7 +327,9 @@ const gdo=async(p,b)=>{try{await post(p,b);gdirty=false;gidx=null;await refresh(
 $('gsave').onclick=()=>gdo('guitar/save',{index:gidx<0?null:gidx,guitar:gread()});$('gsel').onchange=()=>gdo('guitar/use',{index:+$('gsel').value});
 $('gnew').onclick=()=>{gfill({name:'',strings:'',tuning:'E padrão',split:'',split_control:'',positions:['ponte','ponte+meio','meio','meio+braco','braco'],pickups:{ponte:{type:'humbucker',model:''},meio:{type:'single',model:''},braco:{type:'single',model:''}}});gidx=-1;gdirty=true;$('gname').focus()};
 $('gdel').onclick=()=>gidx>=0&&gdo('guitar/delete',{index:gidx});
-const ap=w=>go('tone/apply',{tone:$('tone').value,dest:$('dest').value.trim().toUpperCase(),name:$('pname').value,write:w});
+const ap=(w,o=false)=>{$('over').hidden=true;go('tone/apply',{tone:$('tone').value,dest:$('dest').value.trim().toUpperCase(),name:$('pname').value,write:w,overwrite:o})};
+$('close').onclick=()=>$('msg').hidden=true;$('blank').onchange=()=>{if($('blank').value)$('dest').value=$('blank').value;$('blank').value='';$('over').hidden=true};
+$('oyes').onclick=()=>{$('dest').value=$('odest').textContent;ap(true,true)};$('ono').onclick=()=>{$('over').hidden=true;$('dest').value=lib.blank.at(-1)||'';$('dest').focus()};
 $('sim').onclick=()=>ap(false);$('write').onclick=()=>{$('cdest').textContent=$('dest').value||'?';$('confirm').hidden=false};$('no').onclick=()=>$('confirm').hidden=true;$('yes').onclick=()=>{$('confirm').hidden=true;ap(true)};
 
 async function hw(){try{const h=await post('hardware');for(const k in h.cam){const r=$('c_'+k);if(r){r.value=h.cam[k];r.nextElementSibling.textContent=h.cam[k]}}if(h.volume!=null){$('vol').value=h.volume;lab('vol')}}catch{}}
