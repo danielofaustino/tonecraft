@@ -104,11 +104,13 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <p class="hint">A música começa sozinha depois da contagem e sai pela Ampero. Sem backing, grava o que estiver tocando no computador pela Ampero, ou só a guitarra.</p>
   <div class="form">
     <label for="cd">Contagem</label><input type="range" id="cd" min="0" max="10" value="4"><output></output>
-    <label for="bpm">Andamento (BPM)</label><div class="row"><input type="number" id="bpm" min="30" max="300" step="0.1" placeholder="sem" style="width:96px"><button id="tap" title="Tecla T">Tap tempo</button><select id="beats" aria-label="Batidas da contagem"><option value="4">4 batidas</option><option value="3">3 batidas</option><option value="6">6 batidas</option><option value="8">8 batidas</option></select><button id="bpmx">Limpar</button></div><span></span>
+    <label for="bpm">Andamento (BPM)</label><div class="row"><input type="number" id="bpm" min="30" max="300" step="0.1" placeholder="sem" style="width:96px"><button id="tap" title="Tecla T">Tap tempo</button><select id="beats" aria-label="Batidas da contagem"><option value="4">4 batidas</option><option value="3">3 batidas</option><option value="6">6 batidas</option><option value="8">8 batidas</option></select><button id="bpmx">Limpar</button><button id="sug">Sugerir pelo áudio</button></div><span></span>
+    <span></span><p class="hint" id="sugt" style="margin:0"></p><span></span>
+    <label for="metro">Clique na gravação</label><div class="row"><label class="chk"><input type="checkbox" id="metro"> continuar batendo no fone</label><input type="range" id="cvol" min="0" max="1" step=".05" value=".5" style="width:140px" aria-label="Volume do clique"></div><span></span>
     <label for="secs">Parar em (s)</label><input type="number" id="secs" min="1" max="1800" placeholder="fim da música, ou Parar"><span></span>
     <label for="vol">Volume do PC</label><input type="range" id="vol" min="0" max="1" step=".01" value=".4"><output></output>
   </div>
-  <p class="hint">Com andamento, a contagem vira batidas com clique no fone, e o backing entra logo após a última. Toque em Tap tempo (ou na tecla T) junto com a música. O clique não aparece no vídeo.</p>
+  <p class="hint">Com andamento, a contagem vira batidas com clique no fone. Com backing, o clique segue as batidas da música (inclusive se a banda acelerar), desde que o andamento escolhido esteja a até 4% do detectado; senão, fica fixo. O clique nunca vai para o vídeo. Sem backing e com clique ligado, o som tocado no navegador não é gravado.</p>
   <h2>Enquadramento</h2>
   <div class="form">
     <label for="layout">Formato</label><select id="layout"><option value="crop">Recorte vertical</option><option value="blur">Imagem inteira, fundo desfocado</option><option value="rot-cw">Câmera girada (horário)</option><option value="rot-ccw">Câmera girada (anti-horário)</option></select><span></span>
@@ -267,9 +269,14 @@ for(const [k,n,lo,hi,v] of[['autofocus','Foco automático',0,1,1],['focus','Foco
   const r=el('input',{type:'range',min:lo,max:hi,value:v,id:'c_'+k,step:k==='auto_exposure'?2:1}),o=el('output',{textContent:v});r.oninput=()=>o.textContent=r.value;r.onchange=()=>go('cam',{ctrl:k,value:+r.value});$('cams').append(el('label',{textContent:n,htmlFor:'c_'+k}),r,o)}
 
 /* gravar */
-$('rec').onclick=()=>{if(S.rec!=='idle')return go('rec/stop');mixstop();live();$('au').pause();$('tau').pause();$('yt').src='about:blank';$('yt').hidden=true;go('rec/start',{track:$('track').value||null,seconds:+$('secs').value||null,countdown:+$('cd').value,bpm:+$('bpm').value||null,beats:+$('beats').value})};
+$('rec').onclick=()=>{if(S.rec!=='idle')return go('rec/stop');mixstop();live();$('au').pause();$('tau').pause();$('yt').src='about:blank';$('yt').hidden=true;go('rec/start',{track:$('track').value||null,seconds:+$('secs').value||null,countdown:+$('cd').value,bpm:+$('bpm').value||null,beats:+$('beats').value,metronome:$('metro').checked,click_vol:+$('cvol').value})};
 let taps=[];function tap(){const n=performance.now();if(taps.length&&n-taps.at(-1)>2200)taps=[];taps.push(n);taps=taps.slice(-9);if(taps.length>2){const d=taps.slice(1).map((v,i)=>v-taps[i]).sort((a,b)=>a-b),m=d.length>>1,x=d.length%2?d[m]:(d[m-1]+d[m])/2;$('bpm').value=Math.min(300,Math.max(30,60000/x)).toFixed(1);bpmset()}$('tap').textContent=taps.length<3?'Continue…':'Tap tempo'}
-function bpmset(){$('cd').disabled=!!+$('bpm').value}
+function bpmset(){$('cd').disabled=!!+$('bpm').value;$('metro').disabled=!+$('bpm').value}
+async function sug(prior){const t=$('track').value;if(!t)return say('Escolha um backing para sugerir o andamento.',1);$('sug').disabled=true;$('sugt').textContent='Ouvindo a música…';
+  try{const r=await post('tempo',{track:t,prior});$('bpm').value=r.bpm;bpmset();const alt=r.alternatives.map(a=>el('button',{textContent:a,onclick:()=>{$('bpm').value=a;bpmset();sug(a)}}));
+    $('sugt').replaceChildren(`${prior?'Seguindo o seu andamento':'Sugestão'}: ${r.bpm} BPM. `,...(prior?[]:['Se o clique soar rápido ou lento demais: ',alt[0],' ',alt[1],'. ']),r.variation>3?`A música varia de ${r.min_bpm} a ${r.max_bpm} BPM; o clique acompanha.`:'Andamento estável.')}
+  catch(e){$('sugt').textContent='';say(e.message,1)}finally{$('sug').disabled=false}}
+$('sug').onclick=()=>sug(taps.length>2?+$('bpm').value:null);$('track').addEventListener('change',()=>$('sugt').textContent='');bpmset();
 $('tap').onpointerdown=e=>{e.preventDefault();tap()};$('tap').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tap()}};$('bpm').oninput=bpmset;$('bpmx').onclick=()=>{$('bpm').value='';taps=[];$('tap').textContent='Tap tempo';bpmset()};
 addEventListener('keydown',e=>{if((e.key==='t'||e.key==='T')&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!$('gravar').hidden&&!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))tap()});
 
@@ -282,7 +289,8 @@ function meter(l){if((l.wet??-180)>-.15)$('clipl').hidden=false;for(const k in b
 /* eventos do servidor */
 const es=new EventSource('/events');let lastRec='idle';
 es.onmessage=async e=>{S=JSON.parse(e.data);meter(S.levels||{});
-  const r=S.rec,run=r!=='idle';$('count').hidden=r!=='countdown';$('count').textContent=S.value;$('badge').hidden=r!=='recording';$('badge').textContent='REC '+mmss(S.value);
+  const r=S.rec,run=r!=='idle';$('count').hidden=r!=='countdown';$('count').textContent=S.value;$('badge').hidden=r!=='recording';$('badge').textContent='REC '+(typeof S.value==='number'?mmss(S.value):'');
+  $('badge').title=typeof S.value==='string'?S.value:'';
   $('rec').textContent={idle:'Gravar',preparing:'Preparando…',countdown:'Cancelar',recording:'Parar',finishing:'Salvando…'}[r]||r;$('rec').className=run?'stop':'';$('rec').disabled=r==='preparing'||r==='finishing'||!!S.job;
   for(const b of['prev','render','stems','cal','analyze','sim','write','cabs','match'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs)$('match').disabled=true;
   $('cancel').hidden=!(S.job&&S.cancellable);$('paused').hidden=!S.paused;if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');

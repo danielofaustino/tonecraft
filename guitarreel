@@ -127,10 +127,10 @@ def cmd_track(a):
     print(out)
 
 
-def link_capture(node, src, snk):
+def link_capture(node, src, snk, monitor=True):
     names = port_names(src)
     pairs = [(f"{src}:capture_{n}", f"{node}:input_AUX{i}") for i, n in enumerate(names)]
-    pairs += [(f"{snk}:monitor_{n}", f"{node}:input_AUX{8+i}") for i, n in enumerate(names[:2])]
+    if monitor: pairs += [(f"{snk}:monitor_{n}", f"{node}:input_AUX{8+i}") for i, n in enumerate(names[:2])]
     for o, i in pairs:
         run("pw-link", o, i)
 
@@ -178,7 +178,7 @@ class Buffered:
         return r
 
 
-def start_audio(raw, src, snk, node=None, stdout=None):
+def start_audio(raw, src, snk, node=None, stdout=None, monitor=True):
     buffered = str(raw) != "-"
     node = node or f"guitarreel-{os.getpid()}"
     p = subprocess.Popen(
@@ -188,7 +188,8 @@ def start_audio(raw, src, snk, node=None, stdout=None):
     if buffered: p = Buffered(p, raw)
     try:
         wait_ports(node, p)
-        link_capture(node, src, snk)
+        link_capture(node, src, snk, monitor)
+        p.node = node
     except SystemExit:
         stop(p)
         raise
@@ -227,25 +228,66 @@ def stop(p):
             p.kill(); p.wait()
 
 
-def count_in(out, bpm, beats, track=None):
-    """Cliques + backing num unico wav: a emenda e exata por amostra, sem depender de quando o player sobe."""
-    import wave
-    step = int(round(RATE * 60 / bpm))
-    x = np.zeros((step * beats, 2), "<i2")
+def click(i, accent):
     t = np.arange(int(.03 * RATE)) / RATE
-    for i in range(beats):
-        c = .25 * np.sin(2 * np.pi * (1500 if i == 0 else 1000) * t) * np.exp(-t * 120)
-        x[i * step:i * step + len(t)] = (c * 32767).astype("<i2")[:, None]
+    return np.sin(2 * np.pi * (1500 if accent else 1000) * t) * np.exp(-t * 120)
+
+
+def count_in(out, bpm, beats, track=None, metronome=False, vol=.5, grid=None, minutes=15):
+    """Um wav de 4 canais: 1-2 = backing (gravado), 3-4 = cliques (so no fone). Mesmo arquivo = clique preso ao backing.
+    grid: batidas detectadas na musica (s); com elas a contagem cai no tempo da musica e o clique segue a banda.
+    Devolve (segundos ate a musica comecar, instantes dos cliques da contagem)."""
+    import wave
+    step = 60 / bpm
+    pre = .4                                   # folga para o player ligar as portas antes do 1o clique
+    if grid:
+        first = grid[0]
+        lead = pre + beats * step - first      # o ultimo clique da contagem cai uma batida antes da 1a batida da musica
+        while lead < pre: lead += step
+        music = [lead + g for g in grid]
+        count = [music[0] - (beats - k) * step for k in range(beats)]
+        later = music if metronome else []
+    else:
+        lead = pre + beats * step
+        count = [pre + k * step for k in range(beats)]
+        later = [lead + k * step for k in range(int(minutes * 60 / step))] if metronome else []
+    if track:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(track), "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-"], capture_output=True)
+        if r.returncode: die("nao consegui ler o backing")
+        song = np.frombuffer(r.stdout, "<i2").reshape(-1, 2)
+    else:
+        song = np.zeros((0, 2), "<i2")
+    n = int(lead * RATE) + len(song) + int((2 if track else 0) * RATE)
+    if not track and metronome: n = int(later[-1] * RATE) + RATE
+    n = max(n, int((count[-1] + step) * RATE))
+    x = np.zeros((n, 4), "<i2")
+    x[int(lead * RATE):int(lead * RATE) + len(song), :2] = song
+    for k, t in enumerate(count + [c for c in later if c > count[-1] + step / 2]):
+        i = int(t * RATE); c = (click(k, k == 0) * .5 * vol * 32767).astype("<i2")
+        if 0 <= i and i + len(c) <= n: x[i:i + len(c), 2] = c; x[i:i + len(c), 3] = c
     with wave.open(str(out), "wb") as w:
-        w.setnchannels(2); w.setsampwidth(2); w.setframerate(RATE); w.writeframes(x.tobytes())
-        if track:
-            p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(track), "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-"], stdout=subprocess.PIPE)
-            while b := p.stdout.read(1 << 20): w.writeframes(b)
-            if p.wait(): die("nao consegui ler o backing")
-    return step / RATE
+        w.setnchannels(4); w.setsampwidth(2); w.setframerate(RATE); w.writeframes(x.tobytes())
+    return lead, count
 
 
-def record(track=None, seconds=None, countdown=4, tail=2.0, cam=(), halt=None, on=None, on_video=None, bpm=None, beats=4):
+def start_player(path, snk, rec_node, record_it):
+    """Toca o wav de 4 canais: tudo no fone; so os canais 1-2 vao para a gravacao (o clique nao entra no video)."""
+    node = f"guitarreel-play-{os.getpid()}"
+    p = subprocess.Popen(["pw-play", "-P", f"{{ node.name={node} node.autoconnect=false }}", "--channels", "4",
+                          "--channel-map", "AUX0,AUX1,AUX2,AUX3", str(path)], stderr=subprocess.DEVNULL)
+    for _ in range(100):
+        if f"{node}:output_AUX3" in run("pw-link", "-o"): break
+        if p.poll() is not None: die("o player nao subiu")
+        time.sleep(.02)
+    out = port_names(snk)[:2]
+    for ch in range(4): run("pw-link", f"{node}:output_AUX{ch}", f"{snk}:playback_{out[ch % 2]}")
+    if record_it:
+        for ch in range(2): run("pw-link", f"{node}:output_AUX{ch}", f"{rec_node}:input_AUX{8 + ch}")
+    return p
+
+
+def record(track=None, seconds=None, countdown=4, tail=2.0, cam=(), halt=None, on=None, on_video=None, bpm=None, beats=4,
+           metronome=False, click_vol=.5, grid=None):
     """Grava um take e devolve a pasta. halt: threading.Event que encerra; on(estado, valor): progresso;
     on_video(proc): recebe o ffmpeg com o preview mpjpeg no stdout (precisa ser drenado)."""
     c, on = cfg(), on or (lambda *_: None)
@@ -265,25 +307,32 @@ def record(track=None, seconds=None, countdown=4, tail=2.0, cam=(), halt=None, o
     aud = vid = play = None
     t0 = t_audio = time.time()
     started = False
-    lead = take / "contagem.wav"
+    # arquivo do player em memoria (tmpfs): o HD ja esta ocupado com o video
+    lead = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / f"guitarreel-{os.getpid()}.wav"
+    own = bool(bpm) and (bool(track) or metronome)      # o player alimenta o canal do backing; sem isso, o monitor do PC
     try:
-        step = count_in(lead, bpm, beats, track) if bpm else 1.0
-        aud = start_audio(take / "audio.f32", src, snk)
+        if bpm: lead_s, clicks = count_in(lead, bpm, beats, track, metronome, click_vol, grid if track else None)
+        aud = start_audio(take / "audio.f32", src, snk, monitor=not own)
         t_audio = time.time()
         vid = start_video(take / "video.mkv", dev, c["size"], src, snk, preview=on_video is not None)
         if on_video: on_video(vid)
         time.sleep(1.5)
-        if bpm: play = subprocess.Popen(["pw-play", "--target", snk, str(lead)])
-        begin = time.monotonic()
-        for i in range(beats if bpm else countdown):
-            on("countdown", i + 1 if bpm else countdown - i)
-            while (left := begin + (i + 1) * step - time.monotonic()) > 0 and not stopped(): time.sleep(min(left, .05))
-            if stopped(): break
+        if bpm:
+            play = start_player(lead, snk, aud.node, own)
+            begin = time.monotonic()
+            marks = [(clicks[k], k + 1) for k in range(beats)] + [(lead_s, None)]
+        else:
+            begin = time.monotonic(); marks = [(k, countdown - k) for k in range(countdown)] + [(countdown, None)]
+        for t, label in marks:
+            while (left := begin + t - time.monotonic()) > 0 and not stopped(): time.sleep(min(left, .02))
+            if stopped() or label is None: break
+            on("countdown", label)
         t0, started = time.time(), not stopped()
-        if bpm and not track: play = None if play.poll() is not None else play      # so os cliques; a gravacao segue sem backing
+        if bpm and not track and not metronome: play = None
         end = t0 + seconds if seconds else None
         if started:
             if track and not bpm: play = subprocess.Popen(["pw-play", "--target", snk, str(track)])
+            if play is not None and play.poll() is not None and not track: play = None
             on("recording", 0)
         while started and not stopped() and (end is None or time.time() < end) and (not track or play.poll() is None):
             dead(aud, vid, take); on("recording", time.time() - t0); time.sleep(0.2)
@@ -301,8 +350,16 @@ def record(track=None, seconds=None, countdown=4, tail=2.0, cam=(), halt=None, o
         return None
     (take / "meta.json").write_text(json.dumps({"track": str(track) if track else None, "rate": RATE, "channels": CH,
                                                 "rtl_ms": c["rtl_ms"], "size": c["size"],
-                                                "start_s": round(t0 - t_audio, 2)}, indent=1))
+                                                "start_s": round(t0 - t_audio, 2), "bpm": bpm, "metronome": metronome}, indent=1))
     return take
+
+
+def beat_grid(track, bpm):
+    """Batidas detectadas no backing, se o andamento pedido bate com o da musica (ate 4%); senao, grade fixa."""
+    sys.path.insert(0, str(ROOT)); import beats
+    try: r = beats.cached(track, round(bpm))
+    except (ValueError, subprocess.CalledProcessError): return None
+    return r["beats"] if abs(r["bpm"] / bpm - 1) < .04 else None
 
 
 def cmd_rec(a):
@@ -314,7 +371,8 @@ def cmd_rec(a):
             print("GRAVANDO - Ctrl+C para parar" + (" (para sozinho no fim do backing)" if a.track else
                   ": toque o backing no navegador/mpv pela Ampero"), flush=True)
         shown.add(state)
-    take = record(a.track, a.seconds, a.countdown, a.tail, a.cam, on=on, bpm=a.bpm, beats=a.beats)
+    take = record(a.track, a.seconds, a.countdown, a.tail, a.cam, on=on, bpm=a.bpm, beats=a.beats,
+                  metronome=a.metronome, click_vol=a.click_vol, grid=beat_grid(a.track, a.bpm) if a.track and a.bpm else None)
     print("cancelado") if take is None else report(take)
 
 
@@ -599,6 +657,8 @@ def main():
     s = sp.add_parser("rec", help="grava um take"); s.add_argument("track", nargs="?"); s.add_argument("--seconds", type=float)
     s.add_argument("--countdown", type=int, default=4); s.add_argument("--tail", type=float, default=2.0)
     s.add_argument("--bpm", type=float, help="contagem em batidas, com clique"); s.add_argument("--beats", type=int, default=4)
+    s.add_argument("--metronome", action="store_true", help="clique no fone durante a gravacao (nao vai para o video)")
+    s.add_argument("--click-vol", type=float, default=.5)
     s.add_argument("--cam", nargs="*", metavar="CTRL=VAL", help="ex.: autofocus=0 focus=60"); s.set_defaults(f=cmd_rec)
     s = sp.add_parser("stems", help="exporta wavs alinhados para o Ardour"); s.add_argument("take", nargs="?"); s.set_defaults(f=cmd_stems)
     s = sp.add_parser("render", help="gera o mp4 1080x1920"); s.add_argument("take", nargs="?")
