@@ -69,6 +69,14 @@ aside{height:100vh;background:#0e1012;border-left:1px solid var(--line);padding:
 #count{position:absolute;inset:0;display:grid;place-items:center;font-size:40cqw;font-weight:700;text-shadow:0 0 24px #000;font-variant-numeric:tabular-nums}
 #paused{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:rgb(14 16 18/.82);color:var(--mut);font-size:14px;padding:20px}
 #badge{position:absolute;left:12px;top:12px;background:var(--rec);color:#fff;border-radius:5px;padding:3px 10px;font:600 13px/1.4 var(--mono);font-variant-numeric:tabular-nums}
+.blk{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;max-width:760px}
+.blk header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.blk header b{min-width:64px;color:var(--acc);font-size:13px}
+.blk header select{flex:1 1 220px}
+.kn{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 18px}
+.kn label{display:grid;grid-template-columns:90px 1fr 52px;gap:8px;align-items:center;font-size:13px;color:var(--mut)}
+.kn output{font-family:var(--mono);font-size:12px;text-align:right;color:var(--ink)}
+.kn label.set{color:var(--ink)}
 .meters{display:grid;grid-template-columns:64px 1fr 52px;gap:5px 10px;align-items:center;font-size:13px}
 .bar{height:9px;background:#22262b;border-radius:3px;overflow:hidden}
 .bar i{display:block;height:100%;width:100%;transform-origin:left;transform:scaleX(0);background:var(--ok)}
@@ -182,6 +190,11 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <h2>Plano</h2>
   <select id="tone" aria-label="Plano"></select>
   <div id="plan" style="margin-top:10px;overflow-x:auto"></div>
+  <h2>Ouvir e ajustar</h2>
+  <p class="hint">Monta o timbre num slot vazio da Ampero <b>sem salvar</b>: toque a guitarra e ouça. Cada ajuste abaixo muda o som na hora. Se trocar de patch na pedaleira, o teste se perde (o que você ajustou aqui fica guardado). Ao terminar, use Gravar o patch.</p>
+  <p class="row"><button class="pri" id="listen">Ouvir na pedaleira</button><span id="lstate" class="mut"></span></p>
+  <div id="ed"></div>
+  <div class="row" style="margin-top:12px"><select id="addc" aria-label="Tipo de efeito"></select><select id="addm" class="grow" aria-label="Modelo"></select><button id="add">Adicionar efeito</button></div>
   <h2>Aproximar da gravação</h2>
   <p class="hint">Toca o seu sinal seco pela Ampero, compara com a gravação e escolhe caixa ou IR e EQ. Use um take em que você toca algo parecido, com a posição de captador sugerida. A pedaleira fica ocupada e sua guitarra muda; não pise nela. Nada é salvo e ela volta ao patch atual, mas edições não salvas se perdem.</p>
   <div class="form">
@@ -191,7 +204,7 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <div id="mres"></div>
   <h2>Gravar o patch</h2>
   <div class="row"><select id="blank" aria-label="Slots livres"></select><input type="text" id="dest" placeholder="A58-1" size="8" aria-label="Destino"><input type="text" id="pname" maxlength="16" placeholder="Nome do patch" size="18" aria-label="Nome do patch">
-    <button id="sim">Simular</button><button id="write">Gravar na Ampero</button></div>
+    <button id="write">Gravar na Ampero</button></div>
   <p class="row" id="confirm" hidden><span>Gravar em <b id="cdest"></b>? Edições não salvas na pedaleira se perdem.</span><button class="pri" id="yes">Sim, gravar</button><button id="no">Cancelar</button></p>
   <p class="hint">Só grava em slot vazio (confere o conteúdo, não o nome), faz backup antes e lê de volta.</p>
   <p class="row" id="over" hidden><span><b id="odest"></b> já tem um patch. Sobrescrever apaga o que está lá (o backup já foi salvo em backups/).</span><button id="oyes">Sobrescrever</button><button id="ono">Escolher outro</button></p>
@@ -218,7 +231,7 @@ const go=(p,b)=>post(p,b).catch(e=>say(e.message,1));
 const mmss=s=>s==null?'':`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 
 /* abas */
-function tab(n){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab===n);for(const s of document.querySelectorAll('main section'))s.hidden=s.id!==n;if(n!=='final')mixstop();if(n!=='musica'){$('yt').hidden=true;$('yt').src='about:blank'}if(n==='final')loadWave();if(n==='timbre')tsong();else $('tau').pause();history.replaceState(null,'','#'+n)}
+function tab(n){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab===n);for(const s of document.querySelectorAll('main section'))s.hidden=s.id!==n;if(n!=='final')mixstop();if(n!=='musica'){$('yt').hidden=true;$('yt').src='about:blank'}if(n==='final')loadWave();if(n==='timbre'){tsong();edload()}else $('tau').pause();history.replaceState(null,'','#'+n)}
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>tab(b.dataset.tab);
 
 /* musica */
@@ -292,14 +305,14 @@ es.onmessage=async e=>{S=JSON.parse(e.data);meter(S.levels||{});
   const r=S.rec,run=r!=='idle';$('count').hidden=r!=='countdown';$('count').textContent=S.value;$('badge').hidden=r!=='recording';$('badge').textContent='REC '+(typeof S.value==='number'?mmss(S.value):'');
   $('badge').title=typeof S.value==='string'?S.value:'';
   $('rec').textContent={idle:'Gravar',preparing:'Preparando…',countdown:'Cancelar',recording:'Parar',finishing:'Salvando…'}[r]||r;$('rec').className=run?'stop':'';$('rec').disabled=r==='preparing'||r==='finishing'||!!S.job;
-  for(const b of['prev','render','stems','cal','analyze','sim','write','cabs','match'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs)$('match').disabled=true;
-  $('cancel').hidden=!(S.job&&S.cancellable);$('paused').hidden=!S.paused;if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');
+  for(const b of['prev','render','stems','cal','analyze','write','cabs','match','listen','add'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs)$('match').disabled=true;
+  lstate();$('cancel').hidden=!(S.job&&S.cancellable);$('paused').hidden=!S.paused;if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');
   if(S.rev!==rev){const first=rev<0;rev=S.rev;
     const fresh=seenJid!==null&&S.jid!==seenJid;seenJid=S.jid;if(!fresh&&!S.job){S.job_error=null;S.job_result=null}
     if(S.job)say(S.job+'…');else if(S.error)say(S.error,1);else if(S.job_error){const full=/(A\d+-\d) tem conteudo/.exec(S.job_error);if(full){$('odest').textContent=full[1];$('over').hidden=false;tlog('');say(full[1]+' já tem um patch: veja as opções abaixo do destino.');$('over').scrollIntoView({block:'center'})}else{say(S.job_error.replace(/^erro: /,''),1);tlog(S.job_error)}}
     if(!S.job&&!run){const o=S.job_result?.out||{};await refresh({track:o.track,tone:o.tone,take:!first&&S.take||undefined}).catch(()=>{});
       if(!first&&lastRec!=='idle'&&S.take){tab('final')}
-      if(!first&&S.job_result?.cancelled)say('Cancelado.');else if(!first&&S.job_result){if(o.track){say('Backing pronto.');tab('gravar')}else if(o.tone){say('Análise concluída.');tlog(o.log)}else if(o.preview){play2(o.preview);say('Prévia pronta. Confira a mão na corda contra o som.');tlog(o.log)}else if(o.video){say('Vídeo pronto.');play(o.video)}else{say(S.job_result.label+': concluído.');tlog(typeof o==='string'?o:'')}}}
+      if(!first&&S.job_result?.cancelled)say('Cancelado.');else if(!first&&S.job_result){if(o.track){say('Backing pronto.');tab('gravar')}else if(o.tone){say('Análise concluída.');tlog(o.log);ed=null;edTone=null;edload()}else if(o.preview){play2(o.preview);say('Prévia pronta. Confira a mão na corda contra o som.');tlog(o.log)}else if(o.video){say('Vídeo pronto.');play(o.video)}else{say(S.job_result.label+': concluído.');tlog(typeof o==='string'?o:'')}}}
     lastRec=r}
   else if(r!=='idle')lastRec=r};
 es.onerror=()=>es.readyState===2?setTimeout(()=>location.reload(),2000):say('Sem conexão com o guitarreel-ui. Ele ainda está aberto no terminal?',1);
@@ -340,7 +353,29 @@ function plan(){const t=lib.tones.find(t=>t.name===$('tone').value);$('plan').re
   const gu=t.plan.guitar;if(gu)$('plan').append(el('p',{},el('b',{textContent:`${gu.guitar}: ${gu.voicing}`}),...gu.notes.map(n=>el('span',{className:'hint',style:'display:block',textContent:n}))));mres(t.plan.match);
   $('plan').append(el('p',{className:'hint',textContent:`Ganho ${a.gain} (confiança ${a.gain_confidence}); delay ${a.delay_ms?a.delay_ms+' ms':'não detectado'}. Não estimado: ${t.plan.nao_estimado.join(', ')}.`}),
   el('table',{},el('tr',{},...['Bloco','Modelo','Ajustes','Motivo'].map(h=>el('th',{textContent:h}))),...t.plan.blocks.map(b=>el('tr',{},el('td',{textContent:b.category}),el('td',{textContent:b.model}),el('td',{textContent:b.knobs.map(k=>`${k.name} ${k.value}`).join(', ')}),el('td',{className:'mut',textContent:b.why})))))}
-$('tone').onchange=plan;
+$('tone').onchange=()=>{plan();edload()};
+/* editor do timbre */
+let CAT=null,ed=null,edTone=null,saveT=0,paramT={};
+async function cat(){if(!CAT){CAT=await post('catalog');$('addc').replaceChildren(...Object.keys(CAT).map(c=>el('option',{value:c,textContent:c})));addm()}return CAT}
+function addm(){const c=CAT?.[$('addc').value];$('addm').replaceChildren(...(c?.models||[]).map(m=>el('option',{value:m.name,textContent:m.label,title:m.based_on})))}
+$('addc').onchange=addm;
+const model=(c,n)=>CAT?.[c]?.models.find(m=>m.name===n);
+async function edload(){const t=lib.tones.find(t=>t.name===$('tone').value);if(!t){ed=null;edTone=null;$('ed').replaceChildren();return}
+  if(edTone===t.name&&ed)return draw2();edTone=t.name;ed=structuredClone(t.plan.blocks);await cat();draw2()}
+function persist(relisten){clearTimeout(saveT);saveT=setTimeout(async()=>{try{if(relisten&&listening())await post('tone/listen',{tone:edTone,blocks:ed});else await post('tone/save',{tone:edTone,blocks:ed})}catch(e){say(e.message,1)}},relisten?50:600)}
+const listening=()=>S.audition&&S.audition.tone===edTone;
+function knob(i,p,v){const b=ed[i];let k=b.knobs.find(k=>k.index===p.i);if(!k){k={index:p.i,name:p.name,value:v};b.knobs.push(k)}k.value=v;persist(false);
+  if(listening()){clearTimeout(paramT[i+'.'+p.i]);paramT[i+'.'+p.i]=setTimeout(()=>post('tone/param',{slot:i,index:p.i,value:v}).catch(e=>say(e.message,1)),120)}}
+function draw2(){if(!ed||!CAT)return;$('ed').replaceChildren(...ed.map((b,i)=>{const m=model(b.category,b.model),sel=el('select',{},...(CAT[b.category]?.models||[]).map(x=>el('option',{value:x.name,textContent:x.label,title:x.based_on,selected:x.name===b.model})));
+  sel.onchange=()=>{b.model=sel.value;b.knobs=[];draw2();persist(true)};
+  const mv=(d)=>{const j=i+d;if(j<0||j>=ed.length)return;[ed[i],ed[j]]=[ed[j],ed[i]];draw2();persist(true)};
+  const head=el('header',{},el('b',{textContent:b.category}),sel,el('button',{textContent:'↑',title:'Antes na corrente',onclick:()=>mv(-1)}),el('button',{textContent:'↓',title:'Depois na corrente',onclick:()=>mv(1)}),el('button',{textContent:'Remover',onclick:()=>{ed.splice(i,1);draw2();persist(true)}}));
+  const kn=el('div',{className:'kn'},...(m?.params||[]).map(p=>{const k=b.knobs.find(k=>k.index===p.i),v=k?k.value:p.def,o=el('output',{textContent:+v.toFixed(2)}),lb=el('label',{className:k?'set':'',title:p.name},el('span',{textContent:p.name}),el('input',{type:'range',min:p.min,max:p.max,step:p.step||1,value:v,oninput(e){const x=+e.target.value;o.textContent=+x.toFixed(2);lb.className='set';knob(i,p,x)}}),o);return lb}));
+  return el('div',{className:'blk'},head,kn,b.why?el('div',{className:'hint',textContent:b.why}):'')}));
+  $('add').disabled=ed.length>=12||!!S.job}
+$('add').onclick=()=>{if(!ed)return;if(ed.length>=12)return say('A Ampero tem 12 slots.',1);ed.push({category:$('addc').value,model:$('addm').value,knobs:[]});draw2();persist(true)};
+$('listen').onclick=async()=>{if(listening())return go('tone/stop');if(!ed)return;clearTimeout(saveT);go('tone/listen',{tone:edTone,blocks:ed})};
+function lstate(){const l=listening();$('listen').textContent=l?'Parar de ouvir':'Ouvir na pedaleira';$('listen').className=l?'':'pri';$('lstate').textContent=l?`Tocando no ${S.audition.slot}, sem salvar. Ajuste à vontade.`:''}
 function mres(m){$('mres').replaceChildren();if(!m)return;const n={cab:'Melhor caixa de fábrica + EQ',ir:'Melhor IR + EQ',antes:'Como estava'};
   $('mres').append(el('table',{},el('tr',{},...['','Modelo','Distância medida'].map(h=>el('th',{textContent:h}))),...['antes','cab','ir'].filter(k=>m.real[k]).map(k=>el('tr',{},el('td',{textContent:n[k]}),el('td',{textContent:m.real[k].label}),el('td',{textContent:m.real[k].measured.toFixed(1)+' dB'})))),
   el('p',{className:'hint',textContent:(m.tie?'Caixa e IR empatam. ':'')+`Menor é mais parecido. A própria gravação varia ${m.repeatability.toFixed(1)} dB entre as metades, então diferenças menores que isso não significam nada. Compara só o equilíbrio de frequências, de 100 Hz a 6 kHz.`}))}
@@ -365,7 +400,7 @@ $('gdel').onclick=()=>gidx>=0&&gdo('guitar/delete',{index:gidx});
 const ap=(w,o=false)=>{$('over').hidden=true;go('tone/apply',{tone:$('tone').value,dest:$('dest').value.trim().toUpperCase(),name:$('pname').value,write:w,overwrite:o})};
 $('close').onclick=()=>$('msg').hidden=true;$('blank').onchange=()=>{if($('blank').value)$('dest').value=$('blank').value;$('blank').value='';$('over').hidden=true};
 $('oyes').onclick=()=>{$('dest').value=$('odest').textContent;ap(true,true)};$('ono').onclick=()=>{$('over').hidden=true;$('dest').value=lib.blank.at(-1)||'';$('dest').focus()};
-$('sim').onclick=()=>ap(false);$('write').onclick=()=>{$('cdest').textContent=$('dest').value||'?';$('confirm').hidden=false};$('no').onclick=()=>$('confirm').hidden=true;$('yes').onclick=()=>{$('confirm').hidden=true;ap(true)};
+$('write').onclick=()=>{$('cdest').textContent=$('dest').value||'?';$('confirm').hidden=false};$('no').onclick=()=>$('confirm').hidden=true;$('yes').onclick=()=>{$('confirm').hidden=true;ap(true)};
 
 async function hw(){try{const h=await post('hardware');for(const k in h.cam){const r=$('c_'+k);if(r){r.value=h.cam[k];r.nextElementSibling.textContent=h.cam[k]}}if(h.volume!=null){$('vol').value=h.volume;lab('vol')}}catch{}}
 look();cam();refresh().catch(e=>say(e.message,1));hw();if(['musica','gravar','final','guitarra','timbre'].includes(location.hash.slice(1)))tab(location.hash.slice(1));
