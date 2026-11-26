@@ -141,7 +141,7 @@ class Meters:
 
 
 CAM, METERS = Camera(), Meters()
-STATE = {"rec": "idle", "value": 0, "take": None, "job": None, "job_error": None, "job_result": None, "error": None, "rev": 0, "progress": None, "cancellable": False, "paused": False}
+STATE = {"rec": "idle", "value": 0, "take": None, "job": None, "job_error": None, "job_result": None, "error": None, "rev": 0, "progress": None, "cancellable": False, "paused": False, "jid": 0}
 HALT = threading.Event()
 GATE = threading.Lock()
 
@@ -222,7 +222,7 @@ def job(label, cmd, parse=None, cancellable=True, soft=False, quiet=True):
         finally:
             JOB["proc"] = None
             CAM.pause(False); METERS.pause(False)
-            bump(job=None, progress=None, cancellable=False, paused=False)
+            bump(job=None, progress=None, cancellable=False, paused=False, jid=STATE["jid"] + 1)     # cada resultado e mostrado uma vez
     threading.Thread(target=work, daemon=True).start()
 
 
