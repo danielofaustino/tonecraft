@@ -276,8 +276,15 @@ def firmware():
     """Consulta direta: `inventory` pede a lista de NAMs, que firmware < 1.7.0 nao responde."""
     from ampero2 import patch, protocol
     amp_setup()
-    with RawAmpero() as d:
-        return patch.firmware_version(patch.decode_reply(d.request_dump(protocol.msg_query_inventory("firmware"))))
+    for _ in range(5):          # uma resposta atrasada de outro comando pode chegar no lugar: tenta de novo
+        try:
+            with RawAmpero() as d:
+                v = patch.firmware_version(patch.decode_reply(d.request_dump(protocol.msg_query_inventory("firmware"))))
+            if re.fullmatch(r"V\d+(\.\d+)+", v): return v
+        except (TimeoutError, ValueError, IndexError):
+            pass
+        time.sleep(.5)
+    die("a pedaleira nao informou o firmware (esta ligada? alguem mexendo nela?); tente de novo")
 
 
 def cmd_patches(_): print(amp("patches"), end="")
