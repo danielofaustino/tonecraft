@@ -366,7 +366,7 @@ def api(path, b):
         if b.get("layout") not in LAYOUTS: raise Fail("layout invalido")
         take = safe(gr.TAKES, b.get("take"))
         cmd = [ROOT / "guitarreel", "render", take, "--layout", b["layout"], "--crop-x", num(b.get("crop_x", .5), 0, 1, "corte"),
-               f"--guitar={num(b.get('guitar', 0), -60, 24, 'guitarra')}", f"--backing={num(b.get('backing', 0), -60, 24, 'backing')}",
+               f"--guitar={num(b.get('guitar', 0), -60, 36, 'guitarra')}", f"--backing={num(b.get('backing', 0), -60, 36, 'backing')}",
                f"--nudge={num(b.get('nudge', 0), -2000, 2000, 'ajuste')}"]
         if b.get("start") is not None: cmd += ["--start", num(b["start"], 0, 36000, "inicio")]
         if b.get("end"): cmd += ["--end", num(b["end"], 0, 36000, "fim")]

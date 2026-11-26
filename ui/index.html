@@ -128,8 +128,8 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <div class="form">
     <label for="st">Início</label><input type="range" id="st" min="0" step=".1"><output></output>
     <label for="en">Fim</label><input type="range" id="en" min="0" step=".1"><output></output>
-    <label for="g">Guitarra</label><input type="range" id="g" min="-30" max="12" step=".5" value="0"><output></output>
-    <label for="b">Backing</label><input type="range" id="b" min="-30" max="12" step=".5" value="0"><output></output>
+    <label for="g">Guitarra</label><input type="range" id="g" min="-30" max="30" step=".5" value="0"><output></output>
+    <label for="b">Backing</label><input type="range" id="b" min="-30" max="30" step=".5" value="0"><output></output>
     <label for="nudge">Atraso do vídeo</label><input type="range" id="nudge" min="-500" max="500" step="10" value="0"><output></output>
     <label for="title">Título (4 s)</label><input type="text" id="title" maxlength="80"><span></span>
   </div>
@@ -317,7 +317,7 @@ $('mix').onclick=async()=>{if(mx)return mixstop();if(!wv)return;const a=+$('st')
     const n=bufs.map((b,i)=>{const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;s.loop=true;s.connect(g).connect(lim);return[s,g]});mx={s:n.map(x=>x[0]),g:n[0][1],b:n[1][1]};mixgain();const t=ac.currentTime+.1;for(const x of mx.s)x.start(t);$('mix').textContent='Parar'}
   catch(e){mixstop();say(e.message,1)}finally{$('mix').disabled=false}};
 for(const i of['g','b','solo'])$(i).addEventListener('input',mixgain);for(const i of['st','en'])$(i).addEventListener('change',mixstop);
-$('bal').onclick=()=>{if(!wv||wv.loud_g==null||wv.loud_b==null)return say('Este take não tem guitarra e backing para equilibrar.',1);$('b').value=0;const d=wv.loud_b+wv.base_b+2-(wv.loud_g+wv.base_g);$('g').value=Math.max(-30,Math.min(12,Math.round(d*2)/2));lab('g');lab('b');mixgain();say(`Guitarra em ${$('g').value} dB: 2 dB acima do backing. Ajuste a gosto.`)};
+$('bal').onclick=()=>{if(!wv||wv.loud_g==null||wv.loud_b==null)return say('Este take não tem guitarra e backing para equilibrar.',1);$('b').value=0;const d=wv.loud_b+wv.base_b+2-(wv.loud_g+wv.base_g);$('g').value=Math.max(-30,Math.min(30,Math.round(d*2)/2));lab('g');lab('b');mixgain();say(`Guitarra em ${$('g').value} dB: 2 dB acima do backing. Ajuste a gosto.`)};
 $('take').onchange=loadWave;for(const i of['st','en'])$(i).addEventListener('input',draw);
 function play2(t){$('stage').classList.add('result');$('vid').src=`/preview.mp4?take=${encodeURIComponent(t)}&${Date.now()}`;$('vid').play().catch(()=>{});$('stagelabel').textContent='Prévia (baixa resolução)';$('back').hidden=false;$('savesync').hidden=!+$('nudge').value}
 const ropts=()=>({take:$('take').value,layout:$('layout').value,crop_x:+$('cropx').value,guitar:+$('g').value,backing:+$('b').value,nudge:+$('nudge').value,start:+$('st').value,end:+$('en').value,title:$('title').value});
