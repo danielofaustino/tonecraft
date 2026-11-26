@@ -285,3 +285,101 @@ def match(gt, gr, plan, ref, ref_sr, di):
             rig.power(range(amp_slot + 2))
             real[tag] = {**r, "measured": round(dist(R, ltas(send_di(rig, di), RATE)), 2)}
     return {"ranking": ranked[:12], "real": real, "repeatability": repeatability(ref, ref_sr)}
+
+
+# ---------- busca de amp + ganho (sinal seco em loop continuo) ----------
+def character(x, sr):
+    """Caracter da distorcao: crista curta (saturacao achata) e variacao de nivel (compressao). Em dB."""
+    n = 2048
+    f = np.stack([x[i:i + n] for i in range(0, len(x) - n, n // 2)])
+    r = np.sqrt((f**2).mean(1)); a = r > np.percentile(r, 95) * .15
+    if a.sum() < 8: return np.array([0., 0.])
+    crest = np.median(20 * np.log10(np.abs(f[a]).max(1) / r[a]))
+    spread = np.percentile(20 * np.log10(r[a]), 90) - np.percentile(20 * np.log10(r[a]), 20)
+    return np.array([crest, spread])
+
+
+def through_cab(x, db):
+    """Aplica a resposta (modulo) medida de uma caixa: so para comparar o caracter, nao para ouvir."""
+    X = np.fft.rfft(x); f = np.fft.rfftfreq(len(x), 1 / RATE)
+    g = 10 ** (np.interp(np.log(np.maximum(f, 1)), np.log(GRID), np.array(db), left=db[0], right=db[-1]) / 20)
+    return np.fft.irfft(X * g, len(x))
+
+
+W_CHAR = np.array([.7, .4])      # peso de 1 dB de crista e de variacao de nivel, frente a 1 dB de espectro
+
+
+def score(ref_ltas, ref_char, amp_out, cabs):
+    """Melhor caixa + EQ para esta saida de amp, e a nota final (menor = mais parecido)."""
+    r = rank(ref_ltas, ltas(amp_out, RATE), cabs)[0]
+    cab = next(c for c in cabs if c["model"] == r["model"] and c["category"] == r["category"])
+    ch = character(through_cab(amp_out, cab["db"]), RATE)
+    d = np.abs(ch - ref_char)
+    return {**r, "char": [round(float(v), 1) for v in ch], "total": round(float(r["with_eq"] + W_CHAR @ d), 2)}
+
+
+def gain_knob(cat, category, model):
+    m = cat.find(category, model)
+    p = next((p for p in m.params if p.name in ("Gain", "Volume", "Volume 1", "Input")), None)
+    return (p.index, float(p.min), float(p.max)) if p else None
+
+
+def amp_candidates(gt, gain_class, extra=(), limit=8):
+    """Amps da familia de ganho estimada, variando de fabricante; mais os pedidos."""
+    import json as js, re
+    import ampero2
+    c = js.loads((Path(ampero2.__file__).parent / "catalog.json").read_text())
+    amps = [m for m in next(x for x in c["categories"] if x["name"] == "AMP")["models"]]
+    want = {"clean": ("Clean",), "crunch": ("Drive", "Clean"), "drive": ("Drive", "Hi Gain")}[gain_class]
+    pool = [m for m in amps if (m["classify"] in want and not m["name"].endswith("HQ")) or m["name"] in extra]
+    pool.sort(key=lambda m: want.index(m["classify"]) if m["classify"] in want else 0)       # familia mais provavel primeiro
+    seen, out = set(), list(extra)
+    lists = [[m for m in pool if m["classify"] == w] for w in want]
+    for i in range(max(map(len, lists))):          # alterna entre as familias de ganho; um modelo por fabricante
+        for lst in lists:
+            if i < len(lst):
+                m = lst[i]; fam = re.split(r"[ .]", m["name"])[0]
+                if fam not in seen and m["name"] not in out: seen.add(fam); out.append(m["name"])
+    return out[:limit]
+
+
+def search_amp(gt, gr, plan, ref, ref_sr, di, candidates, levels=(.3, .55, .8)):
+    """Testa amps x ganhos com o seu sinal seco em loop; escolhe amp, ganho, caixa e EQ e confere tudo por reamp."""
+    if not CABS.exists(): gt.die("meça as caixas e IRs primeiro")
+    saved = json.loads(CABS.read_text()); cat = gt.catalog()
+    R, RC = ltas(ref, ref_sr), character(ref, ref_sr)
+    pre = [b for b in plan["blocks"] if b["category"] in ("DYN", "DRV", "WAH")]
+    a_slot = len(pre); tried = []
+    loop = np.tile(di.astype("f4") * 10**(-USB_GAIN / 20), int((WARM + len(candidates) * len(levels) * (len(di) / RATE + 1.2) + 30) / (len(di) / RATE)) + 1)
+    with Rig(gt, gr).session() as rig:
+        if json_inventory(gt) != {int(k): v for k, v in saved["irs"].items()}: gt.die("os IRs da pedaleira mudaram: meça de novo")
+        for s, b in enumerate(pre):
+            rig.set_model(s, b["category"], b["model"])
+            for k in b["knobs"]: rig.cmd("param", s, k["index"], f"{k['value']:g}")
+        with rig.playing(loop) as (raw, play):
+            first = True
+            for n, model in enumerate(candidates):
+                gk = gain_knob(cat, "AMP", model)
+                rig.set_model(a_slot, "AMP", model)
+                if first: rig.power(range(a_slot + 1))
+                for lv in levels if gk else (None,):
+                    if gk: rig.cmd("param", a_slot, gk[0], f"{gk[1] + lv * (gk[2] - gk[1]):g}")
+                    out = rig.grab(raw, WARM if first else .5, len(di) / RATE)
+                    first = False
+                    if np.abs(out).max() < 1e-4: continue
+                    s = score(R, RC, out, saved["cabs"])
+                    tried.append({"amp": model, "gain": None if gk is None else round(gk[1] + lv * (gk[2] - gk[1]), 1), "gain_index": gk and gk[0], **s})
+                    print(f"{100*len(tried)//(len(candidates)*len(levels)):3d}%|#| {len(tried)} [00:00<{int((len(candidates)*len(levels)-len(tried))*(len(di)/RATE+1.1))//60:02d}:{int((len(candidates)*len(levels)-len(tried))*(len(di)/RATE+1.1))%60:02d}, {model} {lv}]", file=sys.stderr, flush=True)
+            if not tried: gt.die("o reamp voltou mudo")
+            best = min(tried, key=lambda t: t["total"])
+            # confere de verdade: amp + ganho + caixa + EQ montados, mesmo loop
+            rig.set_model(a_slot, "AMP", best["amp"])
+            if best["gain_index"] is not None: rig.cmd("param", a_slot, best["gain_index"], f"{best['gain']:g}")
+            rig.set_model(a_slot + 1, best["category"], best["model"]); rig.set_model(a_slot + 2, "EQ", "Graphic EQ")
+            for i, v in enumerate(best["eq"]): rig.cmd("param", a_slot + 2, i, f"{v:g}")
+            rig.power(range(a_slot + 3))
+            full = rig.grab(raw, .8, len(di) / RATE)
+            best["measured"] = round(dist(R, ltas(full, RATE)), 2)
+            best["measured_char"] = [round(float(v), 1) for v in character(full, RATE)]
+    return {"best": best, "tried": sorted(tried, key=lambda t: t["total"]), "ref_char": [round(float(v), 1) for v in RC],
+            "repeatability": repeatability(ref, ref_sr)}

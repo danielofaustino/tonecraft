@@ -408,6 +408,43 @@ def cmd_match(o):
     print(f"plano: {p}")
 
 
+def cmd_search(o):
+    """Escolhe amp + ganho + caixa/IR + EQ por reamp do seu sinal seco em loop; atualiza o plano."""
+    import soundfile as sf
+    reamp, gr = modules()
+    p = Path(o.plan); plan = json.loads(p.read_text())
+    ref, sr = sf.read(p.parent / "guitarra.wav", dtype="float32")
+    cur = next((b["model"] for b in plan["blocks"] if b["category"] == "AMP"), None)
+    extra = [x for x in [cur, *(o.amp or [])] if x]
+    extra = [pick_model(catalog(), "AMP", x).name for x in extra]
+    cands = reamp.amp_candidates(sys.modules[__name__], plan["analysis"]["gain"], extra, o.limit)
+    print("candidatos: " + ", ".join(cands), flush=True)
+    r = reamp.search_amp(sys.modules[__name__], gr, plan, ref.mean(1), sr, best_di(gr, o.take, 5), cands)
+    b = r["best"]
+    (p.parent / "plan.antes.json").write_text(p.read_text())
+    cat = catalog()
+    keep = [x for x in plan["blocks"] if x["category"] in ("DYN", "DRV", "WAH")]
+    after = [x for x in plan["blocks"] if x["category"] in ("MOD", "DLY", "RVB", "FREQ", "VOL")]
+    am = cat.find("AMP", b["amp"]); gname = next((q.name for q in am.params if q.index == b["gain_index"]), None)
+    eqm = {x.index: x.name for x in cat.find("EQ", "Graphic EQ").params}
+    blocks = keep + [
+        {"category": "AMP", "model": b["amp"], "based_on": (am.based_on or "").strip(), "why": f"melhor de {len(r['tried'])} testes por reamp",
+         "knobs": [{"index": b["gain_index"], "name": gname, "value": b["gain"]}] if gname else []},
+        {"category": b["category"], "model": b["model"], "based_on": b["label"], "knobs": [], "why": "melhor caixa/IR para este amp"},
+        {"category": "EQ", "model": "Graphic EQ", "based_on": "", "why": "ajustado por reamp, limitado a 6 dB",
+         "knobs": [{"index": i, "name": eqm[i], "value": v} for i, v in enumerate(b["eq"])]}] + after
+    for i, x in enumerate(blocks): x["slot"] = i
+    plan["blocks"] = blocks
+    plan["search"] = {"best": {k: b[k] for k in ("amp", "gain", "label", "with_eq", "total", "char", "measured", "measured_char")},
+                      "ref_char": r["ref_char"], "repeatability": r["repeatability"],
+                      "tried": [{k: t[k] for k in ("amp", "gain", "label", "with_eq", "char", "total")} for t in r["tried"][:10]]}
+    p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    show(plan)
+    print(f"  melhor: {b['amp']} ganho {b['gain']} + {b['label']}; distancia medida {b['measured']} dB; "
+          f"caracter (crista, variacao) {b['measured_char']} x gravacao {r['ref_char']}")
+    print(f"plano: {p}")
+
+
 AUDITION = ROOT / ".audition.json"
 
 
@@ -520,6 +557,8 @@ def main():
     sp.add_parser("patches").set_defaults(f=cmd_patches); sp.add_parser("backup").set_defaults(f=cmd_backup)
     s = sp.add_parser("audition", help="toca o plano sem salvar"); s.add_argument("plan", nargs="?"); s.add_argument("--stop", action="store_true"); s.set_defaults(f=cmd_audition)
     s = sp.add_parser("set", help="knob ao vivo durante audition"); s.add_argument("slot", type=int); s.add_argument("index", type=int); s.add_argument("value", type=float); s.set_defaults(f=cmd_set)
+    s = sp.add_parser("search", help="escolhe amp + ganho + caixa + EQ por reamp"); s.add_argument("plan"); s.add_argument("--take", required=True)
+    s.add_argument("--amp", action="append", help="amp a incluir (nome do catalogo ou real)"); s.add_argument("--limit", type=int, default=8); s.set_defaults(f=cmd_search)
     sp.add_parser("cabs", help="mede a resposta de todas as caixas e IRs (~4 min, pedaleira parada)").set_defaults(f=cmd_cabs)
     s = sp.add_parser("match", help="escolhe CAB/IR e EQ por reamp"); s.add_argument("plan"); s.add_argument("--take", required=True)
     s.add_argument("--prefer", choices=["auto", "cab", "ir"], default="auto"); s.set_defaults(f=cmd_match)
