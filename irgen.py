@@ -65,6 +65,25 @@ def samples24(h, n=2048):
     return [int(v) for v in np.clip(np.round(x * (2**23 - 1)), -2**23, 2**23 - 1)]
 
 
+def convert(x, sr, rate=None, samples=None):
+    """IR comprado (qualquer taxa/comprimento) -> taxa e comprimento da pedaleira: reamostra, corta com fade e normaliza.
+    Devolve (h, fracao da energia mantida). Cortar em 2048 a 44.1k (46 ms) costuma manter >99.9% de um IR de caixa."""
+    from math import gcd
+    from scipy.signal import resample_poly
+    cfg = pedal.ir_defaults()
+    rate, samples = rate or cfg["rate"], samples or cfg["samples"]
+    x = np.asarray(x, float)
+    if x.ndim > 1: x = x.mean(1)
+    if sr != rate:
+        g = gcd(int(sr), int(rate)); x = resample_poly(x, rate // g, int(sr) // g)
+    kept = float((x[:samples]**2).sum() / max((x**2).sum(), 1e-20))
+    h = np.zeros(samples); h[:min(samples, len(x))] = x[:samples]
+    if len(x) > samples:
+        fade = max(samples // 16, 1)
+        h[-fade:] *= .5 * (1 + np.cos(np.linspace(0, np.pi, fade)))
+    return h / (np.abs(h).max() + 1e-12) * 10 ** (-1 / 20), kept
+
+
 def cab_plus_residual(cab_db, residual_db, max_fix=9.0):
     """Caixa medida (cabs.json) + o que ainda faltava depois do EQ, limitado: a correcao nao vira um filtro maluco."""
     r = np.asarray(residual_db, float)

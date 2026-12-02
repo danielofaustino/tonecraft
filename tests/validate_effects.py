@@ -95,6 +95,12 @@ names = {2: "Fender Twin clean A2", 5: "JCM800 2203 A2", 9: "Mesa Dual Rec", 11:
 hits = pedal.nam_matches(names, "drive")
 check([h["slot"] for h in hits] == [5, 9], f"NAM por familia (drive): {[(h['slot'], h['family']) for h in hits]}")
 check(pedal.nam_matches(names, "drive", "captura")[0]["slot"] == 11, "--nam prefere o nome pedido")
+fm9 = {1: "Dumble Ford", 2: "Shiva Clean", 3: "Red XTC", 4: "Diezel VH4", 5: "JVM JS410", 6: "Recto Klon"}
+check({h["slot"] for h in pedal.nam_matches(fm9, "drive")} == {3, 4, 5, 6} and [h["slot"] for h in pedal.nam_matches(fm9, "clean")] == [1, 2],
+      "familias Bogner/Diezel/JVM reconhecidas pelo nome")
+x96 = np.zeros(48000); x96[:4000] = np.random.default_rng(1).normal(0, 1, 4000) * np.exp(-np.arange(4000) / 300)
+hc, kept = irgen.convert(x96, 96000)
+check(len(hc) == 2048 and kept > .999 and abs(np.abs(hc).max() - 10**(-1/20)) < 1e-9, f"ir-convert: 96 kHz/500 ms -> 2048 a 44.1k, energia {kept:.3%}")
 
 
 def synth(gain_db, sec=12):

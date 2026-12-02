@@ -98,13 +98,18 @@ NAM_IMPORT = ("Ampero II (desktop) 1.5.1+ ou Ampero II Stage (mobile) 1.2.2+, te
 NAM_FAMILIES = {
     "clean": ("Fender Deluxe Reverb", "Fender Twin Reverb", "Dumble"),
     "crunch": ("Marshall Plexi", "Vox AC30", "Marshall JTM45"),
-    "drive": ("Marshall JCM800", "Mesa Rectifier", "EVH 5150"),
+    "drive": ("Marshall JCM800", "Mesa Rectifier", "EVH 5150", "Bogner Ecstasy", "Diezel VH4", "Marshall JVM", "Friedman BE"),
 }
+NAM_FAMILIES["crunch"] += ("Bogner Ecstasy Blue",)
+NAM_FAMILIES["clean"] += ("Bogner Shiva",)
 FAMILY_WORDS = {   # palavras que identificam a familia no NOME de um NAM ja carregado na pedaleira
     "Fender Deluxe Reverb": ("deluxe", "dlx"), "Fender Twin Reverb": ("twin",), "Dumble": ("dumble", "ods", "overdrive special"),
     "Marshall Plexi": ("plexi", "1959", "slp", "super lead"), "Vox AC30": ("ac30", "ac-30", "vox"), "Marshall JTM45": ("jtm45", "jtm 45", "jtm"),
     "Marshall JCM800": ("jcm800", "jcm 800", "2203", "800"), "Mesa Rectifier": ("rectifier", "recto", "dual rec", "mesa"),
     "EVH 5150": ("5150", "evh", "6505", "peavey"),
+    "Bogner Ecstasy": ("xtc red", "red xtc", "ecstasy", "bogner lead", "xtc"), "Bogner Ecstasy Blue": ("blue xtc", "xtc blue"),
+    "Bogner Shiva": ("shiva",), "Diezel VH4": ("diezel", "dizzel", "vh4"), "Marshall JVM": ("jvm", "js410"),
+    "Friedman BE": ("friedman", "be100", "be-100"),
 }
 
 

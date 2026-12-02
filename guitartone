@@ -636,6 +636,19 @@ def cmd_ir(o):
     print("  carregue pelo editor oficial (User IR) ou com `guitartone ir-upload`; depois troque CAB+EQ do plano pelo User IR e rode `match` de novo para conferir")
 
 
+def cmd_ir_convert(o):
+    """IR comprado -> 44.1 kHz / 2048 / 24 bit mono (o que a pedaleira roda e o que o upload manda)."""
+    import soundfile as sf, irgen
+    cfg = pedal.ir_defaults()
+    for src in o.wavs:
+        x, sr = sf.read(src, dtype="float64")
+        h, kept = irgen.convert(x, sr)
+        out = Path(o.out or Path(src).parent) / f"{Path(src).stem}_44k_{cfg['samples']}.wav"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        irgen.write(out, h)
+        print(f"{out}  ({sr} Hz, {len(x)} amostras -> {cfg['rate']} Hz, {cfg['samples']}; energia mantida {kept:.2%})")
+
+
 def reamp_eq_curve(gains):
     import reamp
     return reamp.eq_basis() @ np.array(gains, float)
@@ -766,6 +779,8 @@ def main():
     s.add_argument("--bits", type=int, choices=[16, 24, 32]); s.add_argument("--max-fix", type=float, default=9.0); s.set_defaults(f=cmd_ir)
     s = sp.add_parser("ir-upload", help="envia um IR para um User IR vazio (dry-run sem --write)"); s.add_argument("wav"); s.add_argument("slot", type=int)
     s.add_argument("--name"); s.add_argument("--write", action="store_true"); s.set_defaults(f=cmd_ir_upload)
+    s = sp.add_parser("ir-convert", help="converte IRs comprados para 44.1 kHz / 2048 / 24 bit"); s.add_argument("wavs", nargs="+")
+    s.add_argument("-o", "--out", help="pasta de saida (padrao: ao lado do original)"); s.set_defaults(f=cmd_ir_convert)
     sp.add_parser("device", help="checagens da fase 0").set_defaults(f=cmd_device)
     sp.add_parser("patches").set_defaults(f=cmd_patches); sp.add_parser("backup").set_defaults(f=cmd_backup)
     s = sp.add_parser("audition", help="toca o plano sem salvar"); s.add_argument("plan", nargs="?"); s.add_argument("--stop", action="store_true"); s.set_defaults(f=cmd_audition)
