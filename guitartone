@@ -474,6 +474,7 @@ def cmd_match(o):
     why = f"distancia {pick['measured']} dB (reamp)" + (f"; era {real['antes']['measured']}" if "antes" in real else "")
     cat = catalog()
     eqm = {x.index: x.name for x in cat.find("EQ", "Graphic EQ").params}
+    if pick["category"] == "IR" and (v := pedal.ir_vendor(pick["model"])): why += f"; IR de {v}, ja na pedaleira (sem upload)"
     blocks[at:at] = [{"category": pick["category"], "model": pick["model"], "based_on": pick["label"], "knobs": [], "why": f"{pick['label']}: {why}"},
                      {"category": "EQ", "model": "Graphic EQ", "based_on": "", "why": "ajustado por reamp, limitado a 6 dB",
                       "knobs": [{"index": i, "name": eqm[i], "value": v} for i, v in enumerate(pick["eq"])]}]

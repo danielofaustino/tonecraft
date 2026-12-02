@@ -38,6 +38,13 @@ speaker/cab, e.g. "V30 4x12", "G12M-C 2x12 Open", "Blue 1x12 Close"). They are a
 `guitartone cabs` measures their magnitude response by reamp (into the local `cabs.json`), so `match` and `search`
 consider them next to the CAB models and your User IRs.
 
+Which of them are York Audio is not in the catalog. Mark them in `pedal.json` as you identify them (the editor or the
+manual may name the vendor); `match` then says "IR de York Audio, ja na pedaleira (sem upload)" when it picks one:
+```json
+{"factory_ir_vendor": {"V30 4x12": "York Audio", "G12M-C 2x12 Open": "York Audio"}}
+```
+Factory IRs never need an upload, so prefer them over a User IR when `match` reports a tie.
+
 Their audio files are **not** something we copy out or ship:
 - there is no known USB command to read an IR back from the pedal (the protocol only lists IR names and uploads);
 - they are third-party, licensed content. Same rule as `nams_irs/`: keep any York Audio files you buy or download from

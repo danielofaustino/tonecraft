@@ -48,6 +48,18 @@ IR = {"rate": DEVICE_RATE, "samples": 2048, "bits": 24}
 IR_TEST_MATRIX = {"samples": (512, 1024, 2048, 4096), "rate": (44100, 48000), "bits": (16, 24, 32)}
 
 
+# IRs de fabrica (categoria IR, modelos que nao sao "User IR"): ja estao na pedaleira, custo de upload zero.
+# Segundo o dono, alguns sao da York Audio; o catalogo nao diz quais. Marque em pedal.json:
+#   {"factory_ir_vendor": {"V30 4x12": "York Audio", ...}}  (nomes como no catalogo / `ampero2 models IR`)
+FACTORY_IR_VENDOR_DEFAULT = "fabrica (York Audio em parte, nao identificados)"
+
+
+def ir_vendor(model):
+    """Fornecedor de um IR de fabrica; None para User IR (seu, enviado) ou outro bloco."""
+    if model.startswith("User IR"): return None
+    return local().get("factory_ir_vendor", {}).get(model, FACTORY_IR_VENDOR_DEFAULT)
+
+
 def local():
     return json.loads(LOCAL.read_text()) if LOCAL.exists() else {}
 
