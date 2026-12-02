@@ -224,7 +224,11 @@ def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False, target="",
     if strategy == "nam":
         b, todo = nam_block(a, rec, nam_slot, nam_names, nam_prefer)
         blocks.append(b)
-        add("CAB", cab or r_cab, {}, "NAM costuma ser so o amp: caixa da Hotone (desligue se o modelo ja for 'full rig')" if not cab else "pedido por --cab")
+        full = pedal.nam_full_rig(b["based_on"]) if b["based_on"] else None
+        if cab: add("CAB", cab, {}, "pedido por --cab")
+        elif full: b["why"] += "; captura full rig (ja tem caixa): sem bloco CAB"
+        else: add("CAB", r_cab, {}, "NAM so de amp: caixa da Hotone" if full is False else
+                  "NAM costuma ser so o amp: caixa da Hotone (desligue se o modelo ja for 'full rig')")
     else:
         amp_m = pick_model(cat, "AMP", amp or r_amp)
         kn = {} if amp else dict(r_kn)

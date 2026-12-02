@@ -138,6 +138,12 @@ p = gt.build_plan("t", a, strategy="nam", nam_names=names, nam_slot=11, drive="G
 check(next(b for b in p["blocks"] if b["category"] == "NAM")["model"] == "NAM Slot 11", "--nam-slot manda")
 check(p["dsp"]["fits"], f"NAM + drive + delay? + reverb cabe ({p['dsp']['total']:.0%}; removidos {p['dsp'].get('removidos', [])})")
 
+pedal.local = lambda: {"nam_library": {"JCM800 Crunch": {"gear_type": "amp_cab"}, "Recto Red": {"gear_type": "amp"}}}
+p = gt.build_plan("t", a, strategy="nam", nam_names={1: "JCM800 Crunch"})
+check("CAB" not in [b["category"] for b in p["blocks"]], "NAM full rig (amp_cab): plano sem bloco CAB")
+p = gt.build_plan("t", a, strategy="nam", nam_names={2: "Recto Red"})
+check("CAB" in [b["category"] for b in p["blocks"]], "NAM so de amp: plano com CAB")
+check([h["slot"] for h in pedal.nam_matches({1: "Two Rock", 2: "Tweed 5E3 Crnch"}, "clean")] == [1], "Two-Rock reconhecido como limpo")
 p = gt.build_plan("t", a)
 check(p["strategy"] == "blocks" and "AMP" in [b["category"] for b in p["blocks"]], "estrategia padrao continua amp Hotone")
 
