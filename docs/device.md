@@ -31,6 +31,18 @@ Confidence key: **measured** (on this unit, in this repo) · **vendor** (Hotone 
 | Global EQ does **not** affect USB audio; unit bypass **also** bypasses USB | vendor |
 | PipeWire "Surround 7.1" profile reorders channels (3/4 -> FC/LFE, 5/6 -> RL/RR) | measured |
 
+## Factory IRs (York Audio)
+
+The pedal ships with cabinet IRs, some made by **York Audio** (per the owner; the `ampero2` catalog names them only by
+speaker/cab, e.g. "V30 4x12", "G12M-C 2x12 Open", "Blue 1x12 Close"). They are already usable as `IR` blocks:
+`guitartone cabs` measures their magnitude response by reamp (into the local `cabs.json`), so `match` and `search`
+consider them next to the CAB models and your User IRs.
+
+Their audio files are **not** something we copy out or ship:
+- there is no known USB command to read an IR back from the pedal (the protocol only lists IR names and uploads);
+- they are third-party, licensed content. Same rule as `nams_irs/`: keep any York Audio files you buy or download from
+  York Audio locally (git-ignored), never in the repository or a release.
+
 ## Patches
 
 | Fact | Source |
