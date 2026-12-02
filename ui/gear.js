@@ -123,6 +123,8 @@
       body = /Dreadnought|Jumbo|Orchestral|Auditorium|Bird|acoustic/i.test(txt) ? `<path d="M20 6 c-7 0-9 9-5 15 c-9 3-9 30 5 30 c14 0 14-27 5-30 c4-6 2-15-5-15z" fill="#c8964f" stroke="#6b4a24"/><circle cx="20" cy="33" r="4" fill="#2b2b2b"/>`
         : cab(look, k ? +k[1] : user ? 1 : 2, category === 'IR');
       if (user) body += `<text x="20" y="7" font-size="7" text-anchor="middle" fill="currentColor" font-family="sans-serif">IR</text>`;
+    } else if (category === 'NAM' || category === 'CLONE') {   // modelo carregado: cabeca generica com a sigla
+      body = amp([0, '#24262b', '#3c8f7a', '#2f2f2f'], Math.min(nk, 5), 0, txt) + `<text x="20" y="13" font-size="7.5" text-anchor="middle" fill="currentColor" font-family="sans-serif">${category === 'NAM' ? 'NAM' : 'CLO'}</text>`;
     } else if (category === 'EQ') body = eq();
     else if (category === 'VOL') body = `<path d="M8 52 L12 14 Q20 9 28 14 L32 52 Z" fill="#2b2d33"/><rect x="11" y="18" width="18" height="30" rx="2" fill="#000" opacity=".25"/>`;
     else { const p = P.find(p => p[0].test(txt)) || [0, 'box', '#4a4f57', '#ccc']; body = pedal(p[1], p[2], p[3], nk); }

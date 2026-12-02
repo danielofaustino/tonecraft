@@ -1,0 +1,94 @@
+# Ampero II Stage: device facts and Phase 0 checklist
+
+What the tone side (`guitartone`, `reamp.py`, `pedal.py`, `irgen.py`) assumes about the pedal, where each fact came from,
+and what is still to be measured on your unit. Numbers live in `pedal.py`; anything you measure goes into `pedal.json`
+(local, git-ignored) and overrides the default.
+
+Confidence key: **measured** (on this unit, in this repo) · **vendor** (Hotone spec/release notes) · **review** (third-party test) · **guess**.
+
+## Firmware 1.7.0 (2026-07-22)
+
+| Fact | Source | Used by |
+|---|---|---|
+| Native NAM module, runs NAM **A2** models at A2-Lite size; ~30 NAM slots | vendor | `--strategy nam`, `pedal.NAM_SLOTS` |
+| Import: Ampero II desktop **1.5.1+** or Stage mobile **1.2.2+**, "NAM Manage" | vendor | `plan.nam_todo` |
+| A1 `.nam` files do not load; old path is `.clo` via Sound Clone (CLONE, 30 slots) | vendor | `pedal.NAM_IMPORT` |
+| One NAM model ~**78%** DSP; ~**91%** with drive + delay + reverb | review | `pedal.DSP_COST` |
+| Our SysEx path (`ampero2`) reads/writes patches on V1.7.0; V1.5.1 image differs (7609 vs 7705 bytes) | measured | `apply` firmware guard |
+| `.nam` -> `.namb` conversion needs the editor's own library (macOS path in `ampero2.namb`); **no Linux converter** | measured (code) | NAM upload stays in the official editor |
+
+## Audio over USB
+
+| Fact | Source |
+|---|---|
+| DSP core 24-bit / 44.1 kHz; NAM A2 is trained at 48 kHz (the pedal resamples; quality impact not measured) | vendor |
+| USB Audio 2.0 class compliant, 8 in / 8 out, works on PipeWire without a driver | measured |
+| Pedal -> PC: 1/2 chain A, 3/4 chain B, 5/6 FX loop return, 7/8 dry input | measured (`pedal.USB_IN`) |
+| PC -> pedal: 1/2 main, 3/4..7/8 assignable; reamp uses 3/4 | vendor + measured (`pedal.USB_OUT`) |
+| Reamp: chain input source = USB OUT 3/4 (`input-source usb34`), record wet on USB 1/2 and dry on 7/8 | measured (`reamp.Rig`) |
+| USB OUT 3/4 reaches the chain ~20 dB hotter than the guitar input does on USB 7 | measured (`reamp.USB_GAIN`) |
+| PipeWire varies playback speed for ~12-15 s after a stream starts | measured (`reamp.WARM`) |
+| Global EQ does **not** affect USB audio; unit bypass **also** bypasses USB | vendor |
+| PipeWire "Surround 7.1" profile reorders channels (3/4 -> FC/LFE, 5/6 -> RL/RR) | measured |
+
+## Patches
+
+| Fact | Source |
+|---|---|
+| 300 patches, 12 slots (2 chains x 6), 5 scenes; native file `.prst` (format undocumented; we use the SysEx image instead) | vendor |
+| Reading a patch over SysEx **selects** it (unsaved edits are lost) | measured |
+| A patch named "Empty" can hold content; `apply` checks the 12 slots | measured |
+| Chain order we generate: Comp -> Drive -> Amp/NAM -> Cab/IR -> EQ -> Mod -> Delay -> Reverb | design |
+| Two strategies: **blocks** (Hotone amp + cab) and **nam** (NAM A2 + cab/IR + Ampero FX) | design |
+
+## MIDI
+
+USB MIDI, 3.5 mm TRS and BT MIDI exist; PC/CC are documented. Parameter-level CC/SysEx is **not** documented by Hotone.
+We do not depend on it: parameter changes go through the reverse-engineered SysEx editor protocol
+([jpfaria/hotone-ampero-2](https://github.com/jpfaria/hotone-ampero-2)), already verified on V1.7.0 here
+(patch write + read-back, live `param` during `audition`). If a future firmware breaks it, the fallback is the dry-run
+command list from `apply` (dial it in by hand) and a fresh capture of the editor's traffic (below).
+
+## Phase 0 checklist (run with the pedal connected)
+
+1. `./guitartone device` - firmware, USB MIDI, loaded NAM / CLONE / IR names, PipeWire node rates. Saved to `pedal.json["device"]`.
+   - [ ] firmware is V1.7.0 (`nam_firmware_ok: true`)
+   - [ ] PipeWire node rate: ______ Hz (44.1 or 48 kHz? the reamp runs at 48 kHz today)
+2. `./guitarreel doctor` - pedal, webcam, disk (recording side, unchanged).
+3. `./guitartone backup` - all 300 patches to `backups/` before any write.
+4. `./guitartone cabs` - measures every CAB and loaded User IR once (~4 min, edit buffer only, nothing saved).
+5. DSP cost per block, read off the unit's DSP meter (or the editor). Fill `pedal.json`:
+   ```json
+   {"dsp_cost": {"NAM": 0.78, "AMP": 0.0, "CAB": 0.0, "IR": 0.0, "DRV": 0.0, "DLY": 0.0, "RVB": 0.0, "MOD": 0.0, "EQ": 0.0, "DYN": 0.0}}
+   ```
+   - [ ] NAM alone ____ %  - [ ] NAM + CAB ____ %  - [ ] NAM + IR ____ %  - [ ] NAM + DRV + DLY + RVB ____ %
+   - [ ] what happens when a block does not fit (refused? silent?) ________
+6. IR limits (unpublished). Generate the test matrix and import each through the **official editor**:
+   ```bash
+   for n in 512 1024 2048 4096; do for r in 44100 48000; do for b in 16 24 32; do
+     ./guitartone ir tones/X/plan.json --samples $n --rate $r --bits $b; done; done; done
+   ```
+   | samples | 44.1k/16 | 44.1k/24 | 44.1k/32f | 48k/16 | 48k/24 | 48k/32f |
+   |---|---|---|---|---|---|---|
+   | 512  | | | | | | |
+   | 1024 | | | | | | |
+   | 2048 | | | | | | |
+   | 4096 | | | | | | |
+
+   Mark: accepted / truncated / resampled / refused. Our own USB upload (`guitartone ir-upload`) always sends 2048 samples,
+   24-bit, 44.1 kHz (that is the editor's wire format in `ampero2.ir`). Record the result in `pedal.json`:
+   `{"ir": {"rate": 44100, "samples": 2048, "bits": 24}}`.
+   - [ ] User IR "Resolution" knob (0/1): what does it change? ________
+   - [ ] number of User IR slots shown by the editor: ____ (`ampero2` assumes 50)
+7. NAM import: load one A2 capture through the editor (desktop 1.5.1+ / mobile 1.2.2+) and run `./guitartone device` again.
+   - [ ] the name shows under `nams`
+   - [ ] an A1 file is refused (expected)
+8. `guitartone ir-upload` (**not yet tested on hardware**): dry run first, then `--write` into an **empty** User IR slot only.
+   It refuses occupied slots (there is no IR backup over USB) and checks the inventory afterwards.
+
+## Capturing the official editor (only if the SysEx library stops working)
+
+The editor runs on Windows/macOS/iOS/Android, not Linux. Run it in a Windows VM with the pedal passed through, and capture
+on the Ubuntu host with `usbmon` + Wireshark (`sudo modprobe usbmon`, filter on the pedal's bus/device). Flows worth
+recording, one capture each, with a note of what you clicked: read patch, write patch / `.prst` import, set one parameter,
+select slot, **IR upload**, **NAM upload**, CLONE upload. Keep captures out of git (`*.pcapng` holds your presets).

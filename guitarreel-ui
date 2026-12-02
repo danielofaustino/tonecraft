@@ -337,7 +337,7 @@ def hardware():
 
 
 _CAT = {}
-EDITABLE = ("DYN", "FREQ", "WAH", "DRV", "AMP", "PRE AMP", "CAB", "IR", "EQ", "MOD", "DLY", "RVB", "VOL")
+EDITABLE = ("DYN", "FREQ", "WAH", "DRV", "AMP", "PRE AMP", "NAM", "CLONE", "CAB", "IR", "EQ", "MOD", "DLY", "RVB", "VOL")
 MIDI = threading.Lock()
 
 
@@ -346,6 +346,8 @@ def catalog():
         import ampero2
         raw = json.loads((Path(ampero2.__file__).parent / "catalog.json").read_text())
         irs = json.loads((gr.ROOT / "cabs.json").read_text()).get("irs", {}) if (gr.ROOT / "cabs.json").exists() else {}
+        dev = json.loads((gr.ROOT / "pedal.json").read_text()).get("device", {}) if (gr.ROOT / "pedal.json").exists() else {}
+        loaded = {"NAM": dev.get("nams") or {}, "CLONE": dev.get("clones") or {}}       # de `guitartone device`
         cats = []
         for c in raw["categories"]:
             if c["name"] not in EDITABLE: continue
@@ -356,6 +358,8 @@ def catalog():
                     n = m["name"].split()[-1]
                     if n not in irs: continue           # slot de IR vazio na pedaleira
                     label = f"{m['name']}: {irs[n]}"
+                elif c["name"] in loaded and (n := m["name"].split()[-1]) in loaded[c["name"]]:
+                    label = f"{m['name']}: {loaded[c['name']][n]}"
                 ms.append({"name": m["name"], "label": label, "based_on": (m.get("based_on") or "").strip(), "classify": m.get("classify"),
                            "params": [{"i": int(p["ID"]), "name": p["Name"], "def": float(p["DefaultValue"] or 0), "min": float(p["DisplayMin"]),
                                        "max": float(p["DisplayMax"]), "step": float(p.get("Step") or 1)} for p in m["params"]]})
@@ -379,7 +383,7 @@ def save_plan(tone, blocks):
             knobs.append({"index": pr["i"], "name": pr["name"], "value": float(min(max(float(k["value"]), pr["min"]), pr["max"]))})
         prev = old.get((c["name"], m["name"]))
         out.append({"slot": i, "category": c["name"], "model": m["name"], "based_on": m["based_on"], "knobs": knobs,
-                    "why": prev["why"] if prev else "escolhido por voce"})
+                    "why": prev["why"] if prev else "escolhido por voce", **{k: prev[k] for k in ("confidence", "placeholder") if prev and k in prev}})
     plan["blocks"] = out; plan["edited"] = True
     p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
     return p
@@ -450,6 +454,7 @@ def api(path, b):
         for k in ("amp", "cab", "drive"):
             if str(b.get(k) or "").strip(): cmd += [f"--{k}={str(b[k]).strip()[:60]}"]
         if b.get("reverb"): cmd += ["--reverb"]
+        if b.get("strategy") in ("blocks", "nam"): cmd += [f"--strategy={b['strategy']}"]
         if b.get("target"):
             if b["target"] not in guitars.TARGETS: raise Fail("captador da gravacao invalido")
             cmd += [f"--target={b['target']}"]

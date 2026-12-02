@@ -22,3 +22,5 @@ cabs.json
 sync.json
 preview.mp4
 .audition.json
+pedal.json
+*.pcapng

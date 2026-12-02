@@ -1,0 +1,125 @@
+"""Fatos da Ampero II Stage (firmware V1.7.0) que o lado de TIMBRE usa: USB, DSP, NAM, IR.
+
+Cada numero traz de onde veio e quanto confiar nele. O que nao foi medido aqui pode ser sobrescrito em
+`pedal.json` (local, fora do git) depois de medir na sua unidade: ver docs/device.md.
+"""
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+LOCAL = ROOT / "pedal.json"
+
+# ---------- audio ----------
+DEVICE_RATE = 44100         # nucleo de DSP: 24 bit / 44.1 kHz (fabricante). IRs saem nesta taxa por padrao
+NAM_TRAIN_RATE = 48000      # NAM A2 e treinado a 48 kHz; a pedaleira reamostra (nao medido)
+USB_RATE = 48000            # taxa em que o reamp roda no PipeWire (medido: reamp.RATE)
+
+# canais da USB, base 0 como aparecem na captura de 8 canais (medido, ver README)
+USB_IN = {"chain_a": (0, 1), "chain_b": (2, 3), "fx_return": (4, 5), "dry": (6, 7)}     # pedaleira -> PC
+USB_OUT = {"main": (0, 1), "reamp": (2, 3)}     # PC -> pedaleira; 3/4..7/8 sao atribuiveis, o reamp usa 3/4
+REAMP_INPUT_SOURCE = "usb34"    # fonte da entrada da chain durante o reamp (comando ampero2 input-source)
+WET, DRY = USB_IN["chain_a"][0], USB_IN["dry"][0]
+# Nao controlados por nos: o EQ global NAO afeta a USB; bypass geral da unidade tambem corta a USB.
+
+# ---------- patch ----------
+SLOTS = 12                  # 2 chains x 6
+SCENES = 5
+PATCHES = 300
+NAM_SLOTS = 30
+CLONE_SLOTS = 30
+USER_IR_SLOTS = 50          # ampero2.ir: "User IR 1..50"
+CHAIN_ORDER = ("DYN", "WAH", "DRV", "AMP", "PRE AMP", "NAM", "CLONE", "CAB", "IR", "EQ", "FREQ", "MOD", "DLY", "RVB", "VOL")
+AMP_LIKE = ("AMP", "PRE AMP", "NAM", "CLONE")
+
+# ---------- DSP ----------
+# Fracao do DSP por bloco. NAM: review (~78% sozinho, ~91% com drive+delay+reverb). O resto e CHUTE coerente
+# com isso (drive+delay+reverb ~ 13%) e com "12 blocos Hotone cabem". Meça na tela da unidade e grave em pedal.json.
+DSP_BUDGET = 1.0
+DSP_COST = {"NAM": .78, "CLONE": .30, "AMP": .15, "PRE AMP": .10, "CAB": .04, "IR": .05, "DRV": .04, "DYN": .03,
+            "WAH": .03, "FREQ": .04, "EQ": .02, "MOD": .04, "DLY": .04, "RVB": .05, "VOL": .01,
+            "FX SND": .01, "FX RTN": .01, "FX LOOP": .01}
+DSP_SOURCE = {"NAM": ("review do firmware 1.7.0", .6)}
+DSP_DEFAULT_CONF = .2       # chute
+
+# ---------- IR ----------
+# Limites oficiais nao publicados. O upload pela USB (ampero2.ir) manda SEMPRE 2048 amostras int32 de um wav 24 bit 44.1k;
+# o que o editor aceita na importacao (comprimento, taxa, bits) e para medir: docs/device.md.
+IR = {"rate": DEVICE_RATE, "samples": 2048, "bits": 24}
+IR_TEST_MATRIX = {"samples": (512, 1024, 2048, 4096), "rate": (44100, 48000), "bits": (16, 24, 32)}
+
+
+def local():
+    return json.loads(LOCAL.read_text()) if LOCAL.exists() else {}
+
+
+def ir_defaults():
+    return {**IR, **local().get("ir", {})}
+
+
+def dsp_table():
+    """(custo, fonte, confianca) por categoria, com o que foi medido em pedal.json por cima."""
+    measured = local().get("dsp_cost", {})
+    out = {}
+    for c, v in DSP_COST.items():
+        if c in measured: out[c] = (float(measured[c]), "medido nesta unidade (pedal.json)", .9)
+        else:
+            src, conf = DSP_SOURCE.get(c, ("estimativa (nao medido)", DSP_DEFAULT_CONF))
+            out[c] = (v, src, conf)
+    return out
+
+
+def dsp_estimate(blocks, budget=DSP_BUDGET):
+    """Soma do DSP estimado de uma lista de blocos {"category": ...}. Confianca = a do bloco mais caro (domina a soma)."""
+    t = dsp_table()
+    per = [(b["category"], *t.get(b["category"], (.05, "categoria sem custo conhecido", .1))) for b in blocks]
+    total = sum(p[1] for p in per)
+    conf = max(per, key=lambda p: p[1])[3] if per else 1.0
+    return {"total": round(total, 3), "budget": budget, "fits": total <= budget, "confidence": round(conf, 2),
+            "per_block": [{"category": c, "cost": v, "source": s} for c, v, s, _ in per]}
+
+
+def fit_budget(blocks, optional, budget=DSP_BUDGET):
+    """Tira blocos opcionais (na ordem dada: o primeiro sai primeiro) ate caber. Devolve (blocos, removidos)."""
+    blocks, dropped = list(blocks), []
+    for cat in optional:
+        if dsp_estimate(blocks, budget)["fits"]: break
+        for i in range(len(blocks) - 1, -1, -1):
+            if blocks[i]["category"] == cat:
+                dropped.append(blocks.pop(i)); break
+    return blocks, dropped
+
+
+# ---------- NAM ----------
+NAM_IMPORT = ("Ampero II (desktop) 1.5.1+ ou Ampero II Stage (mobile) 1.2.2+, tela NAM Manage. "
+              "So modelos A2 (o firmware roda no tamanho A2-Lite); arquivos A1 nao carregam: use um A2 ou converta para .clo "
+              "(Sound Clone) no caminho antigo. No Linux o .nam nao converte (o conversor e a biblioteca do editor).")
+
+# familias de amp reais por classe de ganho -> termos de busca de capturas A2 (TONE3000). Ponto de partida, nao medido.
+NAM_FAMILIES = {
+    "clean": ("Fender Deluxe Reverb", "Fender Twin Reverb", "Dumble"),
+    "crunch": ("Marshall Plexi", "Vox AC30", "Marshall JTM45"),
+    "drive": ("Marshall JCM800", "Mesa Rectifier", "EVH 5150"),
+}
+FAMILY_WORDS = {   # palavras que identificam a familia no NOME de um NAM ja carregado na pedaleira
+    "Fender Deluxe Reverb": ("deluxe", "dlx"), "Fender Twin Reverb": ("twin",), "Dumble": ("dumble", "ods", "overdrive special"),
+    "Marshall Plexi": ("plexi", "1959", "slp", "super lead"), "Vox AC30": ("ac30", "ac-30", "vox"), "Marshall JTM45": ("jtm45", "jtm 45", "jtm"),
+    "Marshall JCM800": ("jcm800", "jcm 800", "2203", "800"), "Mesa Rectifier": ("rectifier", "recto", "dual rec", "mesa"),
+    "EVH 5150": ("5150", "evh", "6505", "peavey"),
+}
+
+
+def nam_matches(names, gain_class, prefer=""):
+    """names: {slot: nome} dos NAM carregados. Ordena por familia provavel. prefer: familia/nome pedido."""
+    fams = list(NAM_FAMILIES[gain_class])
+    out = []
+    for slot, n in names.items():
+        low = n.lower()
+        if prefer and prefer.lower() in low: out.append((0, slot, n, prefer)); continue
+        for rank_, fam in enumerate(fams):
+            if any(w in low for w in FAMILY_WORDS[fam]): out.append((1 + rank_, slot, n, fam)); break
+    return [{"slot": s, "name": n, "family": f} for _, s, n, f in sorted(out)]
+
+
+def tone3000_queries(gain_class, based_on=""):
+    q = [based_on] if based_on else []
+    return [{"family": f, "url": "https://www.tone3000.com/search?query=" + f.replace(" ", "+")} for f in (*q, *NAM_FAMILIES[gain_class])]

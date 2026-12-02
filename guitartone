@@ -5,6 +5,11 @@
   guitartone patches                                    lista os 300 patches (so leitura)
   guitartone backup                                     salva todos os patches em backups/ (so leitura)
   guitartone apply tones/<nome>/plan.json A60-1 NOME    mostra o que faria; com --write grava na pedaleira
+  guitartone device                                     checagens da fase 0 (firmware, NAM/IR carregados, taxa da USB)
+  guitartone ir tones/<nome>/plan.json                  IR sob medida (44.1 kHz) a partir do `match`
+
+Duas estrategias de patch (--strategy): "blocks" usa amp + caixa da Hotone; "nam" usa um modelo NAM A2 carregado na
+pedaleira (firmware 1.7.0) + caixa/IR + efeitos da Ampero. Toda estimativa leva uma confianca (0..1).
 
 Protocolo: github.com/jpfaria/hotone-ampero-2 (MIT, firmware V1.7.0). Separacao: Demucs htdemucs_6s.
 """
@@ -19,6 +24,8 @@ if _VENV.exists() and Path(sys.prefix).resolve() != _VENV.resolve():
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))      # pedal, irgen, reamp, guitars (tambem quando carregado pelos testes)
+import pedal
 TONES, BACKUPS = ROOT / "tones", ROOT / "backups"
 SR = 44100
 DELAY_DOMINANCE = 1.7   # falsos medidos ate 1.67; ecos reais 1.70-3.4 (tests/validate_estimator.py)
@@ -101,10 +108,18 @@ def analyze(stereo):
     edge = min(abs(score - t) for t in (.4, .68))
     d_ms, d_q = find_delay(m)
     lr = float(np.corrcoef(stereo[0], stereo[1])[0, 1]) if stereo[0].std() and stereo[1].std() else 1.0
-    return {"gain": gain, "gain_score": round(score, 3), "gain_confidence": "alta" if edge > .07 else "baixa (perto do limite)",
+    secs = float(act.sum() * 1024 / SR)
+    # confiancas 0..1. Tetos baixos de proposito: limiares ajustados em guitarra sintetica, e a mix/master/codec colorem tudo
+    conf = {"gain": round(min(edge / .15, 1) * .8, 2),
+            "delay": round(min(abs(d_q - DELAY_DOMINANCE) / DELAY_DOMINANCE, 1) * .8, 2),
+            "eq_curve": round(min(secs / 20, 1) * .5, 2)}
+    return {"confidence": conf,
+            "maps_to": {"nao_linear": "ganho/saturacao -> AMP Hotone ou NAM (+ DRV)",
+                        "linear": "curva (caixa + microfone + EQ + mix) -> CAB/IR + EQ; so da para casar por reamp (`match`)"},
+            "gain": gain, "gain_score": round(score, 3), "gain_confidence": "alta" if edge > .07 else "baixa (perto do limite)",
             "crest_db": round(crest, 1), "harmonics_db": round(harm, 1), "level_spread_db": round(spread, 1),
             "bands_db_rel_1k": [round(float(b), 1) for b in bands], "delay_ms": d_ms, "delay_strength": d_q,
-            "stereo_correlation": round(lr, 2), "active_seconds": round(float(act.sum() * 1024 / SR), 1)}
+            "stereo_correlation": round(lr, 2), "active_seconds": round(secs, 1)}
 
 
 def find_delay(m):
@@ -147,19 +162,52 @@ def pick_model(cat, category, name):
     die(f"{name!r} nao existe em {category}")
 
 
-def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False, target=""):
+def loaded_nams():
+    """{slot: nome} dos NAM na pedaleira, ou None se ela nao responder (analise roda sem pedaleira)."""
+    import ast
+    try:
+        line = next(l for l in amp("inventory").splitlines() if l.startswith("nams "))
+        return {int(k): v.strip() for k, v in ast.literal_eval(line[5:]).items() if v.strip()}
+    except (SystemExit, StopIteration, OSError, TimeoutError, ValueError):
+        return None
+
+
+OPTIONAL = ("EQ", "DYN", "RVB", "DLY", "DRV")     # sai primeiro quando o DSP estimado nao cabe
+
+
+def nam_block(a, rec, nam_slot=None, nam_names=None, prefer=""):
+    """Bloco NAM + o que fazer se nenhum modelo adequado estiver carregado. Nao treina nada: sem DI da gravacao,
+    so da para ESCOLHER uma captura existente da familia certa e corrigir em volta (IR/EQ/efeitos)."""
+    inp = float(np.clip(round(rec["gain_delta"] / 1.5, 1), -20, 20)) if rec["gain_delta"] else 0.0
+    knobs = [{"index": 0, "name": "Input", "value": inp}, {"index": 1, "name": "Output", "value": 0.0}]
+    fams = pedal.NAM_FAMILIES[a["gain"]]
+    todo = {"import": pedal.NAM_IMPORT, "procure": pedal.tone3000_queries(a["gain"], prefer)}
+    if nam_slot:
+        name = (nam_names or {}).get(nam_slot, "?")
+        return {"category": "NAM", "model": f"NAM Slot {nam_slot}", "based_on": name, "knobs": knobs,
+                "why": f"pedido por --nam-slot ({name})", "confidence": None}, None
+    hits = pedal.nam_matches(nam_names or {}, a["gain"], prefer)
+    if hits:
+        h = hits[0]
+        c = round(a["confidence"]["gain"] * (.8 if h["family"] == fams[0] or h["family"] == prefer else .6), 2)
+        return {"category": "NAM", "model": f"NAM Slot {h['slot']}", "based_on": h["name"], "knobs": knobs,
+                "why": f"NAM carregado da familia {h['family']} (ganho '{a['gain']}')", "confidence": c}, None
+    free = next((i for i in range(1, pedal.NAM_SLOTS + 1) if i not in (nam_names or {})), 1)
+    why = ("pedaleira nao respondeu: nao sei quais NAM estao carregados" if nam_names is None
+           else f"nenhum NAM carregado parece {', '.join(fams)}")
+    return {"category": "NAM", "model": f"NAM Slot {free}", "based_on": "", "knobs": knobs, "placeholder": True,
+            "why": why + f"; importe um A2 no slot {free} ou use --nam-slot", "confidence": 0.0}, todo
+
+
+def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False, target="", strategy="blocks", nam_slot=None, nam_names=None, nam_prefer=""):
     cat = catalog()
     r_amp, r_kn, r_cab = RIGS[a["gain"]]
     import guitars
     rec = guitars.recommend(guitars.active(), target, a["gain"])
-    amp_m = pick_model(cat, "AMP", amp or r_amp)
-    kn = {} if amp else dict(r_kn)
-    if rec["gain_delta"]:
-        g_knob = next((p for p in amp_m.params if p.name in ("Gain", "Volume")), None)
-        if g_knob: kn[g_knob.name] = kn.get(g_knob.name, float(g_knob.default)) + rec["gain_delta"]
-    blocks = []
+    conf = a.get("confidence", {})
+    blocks, todo = [], None
 
-    def add(c, n, kn, why):
+    def add(c, n, kn, why, confidence=None, **extra):
         m = pick_model(cat, c, n)
         idx = {p.name: p for p in m.params}
         knobs = []
@@ -167,19 +215,45 @@ def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False, target="")
             if k not in idx: continue
             lo, hi = float(idx[k].min), float(idx[k].max)
             knobs.append({"index": idx[k].index, "name": k, "value": float(np.clip(v, lo, hi))})
-        blocks.append({"slot": len(blocks), "category": c, "model": m.name, "based_on": (m.based_on or "").strip(), "knobs": knobs, "why": why})
+        blocks.append({"category": c, "model": m.name, "based_on": (m.based_on or "").strip(), "knobs": knobs, "why": why,
+                       "confidence": confidence, **extra})
 
     if a["gain"] == "drive":
-        add("DYN", "AI Gate", {"Threshold": 30}, "gate: ganho alto")
+        add("DYN", "AI Gate", {"Threshold": 30}, "gate: ganho alto", conf.get("gain"))
     if drive: add("DRV", drive, {}, "pedido por --drive")
-    add("AMP", amp or r_amp, kn, f"ganho estimado '{a['gain']}' (score {a['gain_score']}, confianca {a['gain_confidence']})" if not amp else "pedido por --amp")
-    add("CAB", cab or r_cab, {}, "par do amp" if not cab else "pedido por --cab")
-    add("EQ", "Graphic EQ", {}, "zerado: so da para casar o EQ ouvindo a saida da pedaleira (reamp)")
+    if strategy == "nam":
+        b, todo = nam_block(a, rec, nam_slot, nam_names, nam_prefer)
+        blocks.append(b)
+        add("CAB", cab or r_cab, {}, "NAM costuma ser so o amp: caixa da Hotone (desligue se o modelo ja for 'full rig')" if not cab else "pedido por --cab")
+    else:
+        amp_m = pick_model(cat, "AMP", amp or r_amp)
+        kn = {} if amp else dict(r_kn)
+        if rec["gain_delta"]:
+            g_knob = next((p for p in amp_m.params if p.name in ("Gain", "Volume")), None)
+            if g_knob: kn[g_knob.name] = kn.get(g_knob.name, float(g_knob.default)) + rec["gain_delta"]
+        add("AMP", amp or r_amp, kn, f"ganho estimado '{a['gain']}' (score {a['gain_score']}, confianca {a['gain_confidence']})" if not amp else "pedido por --amp",
+            conf.get("gain") if not amp else None)
+        add("CAB", cab or r_cab, {}, "par do amp" if not cab else "pedido por --cab")
+    add("EQ", "Graphic EQ", {}, "zerado: so da para casar o EQ ouvindo a saida da pedaleira (reamp)", 0.0)
     if a["delay_ms"]:
-        add("DLY", "Digital Delay S", {"Time": round(a["delay_ms"]), "Mix": 20}, f"eco coerente em {a['delay_ms']} ms (forca {a['delay_strength']})")
+        add("DLY", "Digital Delay S", {"Time": round(a["delay_ms"]), "Mix": 20}, f"eco coerente em {a['delay_ms']} ms (forca {a['delay_strength']})", conf.get("delay"))
     if reverb: add("RVB", "Small Plate", {}, "pedido por --reverb")
-    return {"name": name, "analysis": a, "guitar": rec, "blocks": blocks,
+    blocks, dropped = pedal.fit_budget(blocks, OPTIONAL)
+    for i, b in enumerate(blocks): b["slot"] = i
+    plan = {"name": name, "strategy": strategy, "analysis": a, "guitar": rec, "blocks": blocks, "dsp": pedal.dsp_estimate(blocks),
             "nao_estimado": ["modulacao (chorus/phaser/flanger)", "wah", "reverb", "microfone/IR exato", "captador da gravacao (informe com --target) e afinacao"]}
+    if dropped: plan["dsp"]["removidos"] = [f"{b['category']} {b['model']}" for b in dropped]
+    if todo: plan["nam_todo"] = todo
+    if strategy == "nam": plan["nao_estimado"].append("captura NAM exata: escolhida por familia de amp, nao treinada (a gravacao nao tem DI)")
+    return plan
+
+
+def dsp_note(plan):
+    d = pedal.dsp_estimate(plan["blocks"])
+    s = f"DSP estimado {d['total']:.0%} (confianca {d['confidence']})"
+    if not d["fits"]: s += " - ACIMA do orcamento: a pedaleira pode recusar blocos; a leitura de volta confere"
+    if plan.get("dsp", {}).get("removidos"): s += "; removidos para caber: " + ", ".join(plan["dsp"]["removidos"])
+    return s
 
 
 def show(plan):
@@ -189,7 +263,12 @@ def show(plan):
     if g := plan.get("guitar"):
         print(f"  guitarra: {g['guitar']} -> {g['voicing']}" + "".join(f"\n    - {n}" for n in g["notes"]))
     for b in plan["blocks"]:
-        print(f"  A{b['slot']+1:<2d} {b['category']:4s} {b['model']:18s} {', '.join(f'{k['name']}={k['value']:g}' for k in b['knobs']):26s} {b['why']}")
+        c = b.get("confidence")
+        print(f"  A{b['slot']+1:<2d} {b['category']:4s} {b['model']:18s} {', '.join(f'{k['name']}={k['value']:g}' for k in b['knobs']):26s} "
+              f"{b['why']}" + ("" if c is None else f" [conf {c}]") + (" [FALTA CARREGAR]" if b.get("placeholder") else ""))
+    print("  " + dsp_note(plan))
+    if t := plan.get("nam_todo"):
+        print("  NAM: " + t["import"] + "\n    procure: " + ", ".join(q["family"] for q in t["procure"]))
     print("  nao estimado: " + ", ".join(plan["nao_estimado"]))
 
 
@@ -210,7 +289,8 @@ def cmd_analyze(o):
     a = analyze(g)
     if energy:
         a["guitar_share_db"] = round(10 * np.log10(energy["guitar"] / sum(energy.values()) + 1e-12), 1)
-    plan = build_plan(name, a, o.amp, o.cab, o.drive, o.reverb, o.target)
+    nams = loaded_nams() if o.strategy == "nam" else None
+    plan = build_plan(name, a, o.amp, o.cab, o.drive, o.reverb, o.target, o.strategy, o.nam_slot, nams, o.nam or "")
     (d / "plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False))
     show(plan)
     print(f"plano: {d/'plan.json'}")
@@ -367,7 +447,7 @@ def cmd_cabs(_):
 
 def best_di(gr, take, seconds=12):
     """O trecho mais tocado do sinal seco (USB 7) do take."""
-    d = gr.load(Path(take))[:, 6]; n = min(int(seconds * gr.RATE), len(d))
+    d = gr.load(Path(take))[:, pedal.DRY]; n = min(int(seconds * gr.RATE), len(d))
     h = gr.RATE // 4
     e = np.array([np.abs(d[i:i + h]).mean() for i in range(0, len(d) - h + 1, h)])
     w = n // h; act = e > e.max() * .08
@@ -390,7 +470,7 @@ def cmd_match(o):
     tie = "ir" in real and abs(real["ir"]["measured"] - real["cab"]["measured"]) < rep
     (p.parent / "plan.antes.json").write_text(p.read_text())
     blocks = [b for b in plan["blocks"] if b["category"] not in ("CAB", "IR") and b["model"] != "Graphic EQ"]
-    at = 1 + max(i for i, b in enumerate(blocks) if b["category"] == "AMP")
+    at = 1 + max(i for i, b in enumerate(blocks) if b["category"] in pedal.AMP_LIKE)
     why = f"distancia {pick['measured']} dB (reamp)" + (f"; era {real['antes']['measured']}" if "antes" in real else "")
     cat = catalog()
     eqm = {x.index: x.name for x in cat.find("EQ", "Graphic EQ").params}
@@ -399,6 +479,9 @@ def cmd_match(o):
                       "knobs": [{"index": i, "name": eqm[i], "value": v} for i, v in enumerate(pick["eq"])]}]
     for i, b in enumerate(blocks): b["slot"] = i
     plan["blocks"] = blocks
+    plan["dsp"] = pedal.dsp_estimate(blocks)
+    plan["ir_source"] = {"grid_hz": [round(float(g), 2) for g in reamp.GRID], "cab": pick["label"], "cab_db": pick["cab_db"],
+                         "eq_db": pick["eq"], "residual_db": pick["residual_db"], "measured": pick["measured"], "repeatability": rep}
     plan["match"] = {"real": {k: {x: v[x] for x in ("category", "label", "measured")} for k, v in real.items()}, "repeatability": rep, "tie": tie,
                      "ranking": [{x: v[x] for x in ("category", "label", "with_eq")} for v in r["ranking"][:6]]}
     p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
@@ -417,27 +500,34 @@ def cmd_search(o):
     cur = next((b["model"] for b in plan["blocks"] if b["category"] == "AMP"), None)
     extra = [x for x in [cur, *(o.amp or [])] if x]
     extra = [pick_model(catalog(), "AMP", x).name for x in extra]
-    cands = reamp.amp_candidates(sys.modules[__name__], plan["analysis"]["gain"], extra, o.limit)
-    print("candidatos: " + ", ".join(cands), flush=True)
+    cands = [] if o.only_nam else reamp.amp_candidates(sys.modules[__name__], plan["analysis"]["gain"], extra, o.limit)
+    if o.nam or o.only_nam or plan.get("strategy") == "nam":
+        # todos os NAM carregados da familia provavel; sem familia reconhecida, todos (ate --limit)
+        names = loaded_nams() or {}
+        hits = pedal.nam_matches(names, plan["analysis"]["gain"]) or [{"slot": k} for k in sorted(names)]
+        cands = [("NAM", f"NAM Slot {h['slot']}") for h in hits[:o.limit]] + cands
+    if not cands: die("nenhum candidato (nenhum NAM carregado?)")
+    print("candidatos: " + ", ".join(c if isinstance(c, str) else c[1] for c in cands), flush=True)
     r = reamp.search_amp(sys.modules[__name__], gr, plan, ref.mean(1), sr, best_di(gr, o.take, 5), cands)
     b = r["best"]
     (p.parent / "plan.antes.json").write_text(p.read_text())
     cat = catalog()
     keep = [x for x in plan["blocks"] if x["category"] in ("DYN", "DRV", "WAH")]
     after = [x for x in plan["blocks"] if x["category"] in ("MOD", "DLY", "RVB", "FREQ", "VOL")]
-    am = cat.find("AMP", b["amp"]); gname = next((q.name for q in am.params if q.index == b["gain_index"]), None)
+    am = cat.find(b["amp_category"], b["amp"]); gname = next((q.name for q in am.params if q.index == b["gain_index"]), None)
     eqm = {x.index: x.name for x in cat.find("EQ", "Graphic EQ").params}
     blocks = keep + [
-        {"category": "AMP", "model": b["amp"], "based_on": (am.based_on or "").strip(), "why": f"melhor de {len(r['tried'])} testes por reamp",
+        {"category": b["amp_category"], "model": b["amp"], "based_on": (am.based_on or "").strip(), "why": f"melhor de {len(r['tried'])} testes por reamp",
          "knobs": [{"index": b["gain_index"], "name": gname, "value": b["gain"]}] if gname else []},
         {"category": b["category"], "model": b["model"], "based_on": b["label"], "knobs": [], "why": "melhor caixa/IR para este amp"},
         {"category": "EQ", "model": "Graphic EQ", "based_on": "", "why": "ajustado por reamp, limitado a 6 dB",
          "knobs": [{"index": i, "name": eqm[i], "value": v} for i, v in enumerate(b["eq"])]}] + after
     for i, x in enumerate(blocks): x["slot"] = i
     plan["blocks"] = blocks
-    plan["search"] = {"best": {k: b[k] for k in ("amp", "gain", "label", "with_eq", "total", "char", "measured", "measured_char")},
+    plan["dsp"] = pedal.dsp_estimate(blocks)
+    plan["search"] = {"best": {k: b[k] for k in ("amp_category", "amp", "gain", "label", "with_eq", "total", "char", "measured", "measured_char")},
                       "ref_char": r["ref_char"], "repeatability": r["repeatability"],
-                      "tried": [{k: t[k] for k in ("amp", "gain", "label", "with_eq", "char", "total")} for t in r["tried"][:10]]}
+                      "tried": [{k: t[k] for k in ("amp_category", "amp", "gain", "label", "with_eq", "char", "total")} for t in r["tried"][:10]]}
     p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
     show(plan)
     print(f"  melhor: {b['amp']} ganho {b['gain']} + {b['label']}; distancia medida {b['measured']} dB; "
@@ -478,7 +568,8 @@ def cmd_audition(o):
         AUDITION.unlink(missing_ok=True)
         print(f"de volta em {current_label()}"); return
     plan = json.loads(Path(o.plan).read_text())
-    if len(plan["blocks"]) > 12: die("no maximo 12 blocos")
+    if len(plan["blocks"]) > pedal.SLOTS: die(f"no maximo {pedal.SLOTS} blocos")
+    ready(plan)
     fw = firmware()
     if fw != KNOWN_FW: die(f"firmware {fw}; o protocolo foi mapeado na {KNOWN_FW}")
     if st and current_label() == st["slot"]:
@@ -499,9 +590,121 @@ def cmd_set(o):
     amp("param", o.slot, o.index, f"{o.value:g}")
 
 
+def ready(plan):
+    """Recusa plano com NAM ainda nao carregado; avisa se o DSP estimado passa do orcamento."""
+    if b := next((b for b in plan["blocks"] if b.get("placeholder")), None):
+        die(f"{b['model']}: nenhum NAM escolhido ({b['why']}). Carregue o modelo e rode `guitartone nam-slot PLANO N`")
+    if not pedal.dsp_estimate(plan["blocks"])["fits"]: print("aviso: " + dsp_note(plan), file=sys.stderr)
+
+
+def cmd_nam_slot(o):
+    """Aponta o bloco NAM do plano para um slot carregado (1-30)."""
+    p = Path(o.plan); plan = json.loads(p.read_text())
+    if not 1 <= o.slot <= pedal.NAM_SLOTS: die(f"slot NAM 1-{pedal.NAM_SLOTS}")
+    b = next((b for b in plan["blocks"] if b["category"] == "NAM"), None) or die("o plano nao tem bloco NAM (use analyze --strategy nam)")
+    names = loaded_nams()
+    if names is not None and o.slot not in names: die(f"NAM Slot {o.slot} esta vazio na pedaleira")
+    b.update(model=f"NAM Slot {o.slot}", based_on=(names or {}).get(o.slot, ""), why=f"escolhido a mao (nam-slot {o.slot})", confidence=None)
+    b.pop("placeholder", None); plan.pop("nam_todo", None)
+    p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    show(plan)
+
+
+def cmd_ir(o):
+    """IR sob medida: caixa escolhida no `match` + EQ + o que ainda faltava, em fase minima. Substitui CAB+EQ por um User IR."""
+    import irgen
+    p = Path(o.plan); plan = json.loads(p.read_text())
+    src = plan.get("ir_source") or die("rode `guitartone match` antes: o IR parte da caixa medida por reamp")
+    grid = np.array(src["grid_hz"])
+    eq = reamp_eq_curve(src["eq_db"])
+    target = irgen.cab_plus_residual(np.array(src["cab_db"]) + eq, src["residual_db"], o.max_fix)
+    cfg = pedal.ir_defaults()
+    rate, n, bits = o.rate or cfg["rate"], o.samples or cfg["samples"], o.bits or cfg["bits"]
+    h = irgen.make(grid, target, rate, n)
+    out = p.parent / f"custom_ir_{rate//100/10:g}k_{n}_{bits}b.wav"
+    irgen.write(out, h, rate, bits)
+    got = irgen.response_db(h, rate, grid)
+    use = (grid >= 100) & (grid <= 6000)
+    err = float(np.std((got - target)[use] - (got - target)[use].mean()))
+    # a curva vem de UMA medicao por reamp: confianca limitada pela repetibilidade da referencia
+    conf = round(float(np.clip(1 - src["repeatability"] / 3, 0, 1) * .6), 2)
+    plan["custom_ir"] = {"file": out.name, "rate": rate, "samples": n, "bits": bits, "fit_error_db": round(err, 2), "confidence": conf,
+                         "replaces": ["CAB", "EQ"], "from": f"{src['cab']} + EQ + residuo (max {o.max_fix} dB)"}
+    p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    print(f"IR: {out} ({rate} Hz, {n} amostras, {bits} bit); erro do ajuste {err:.2f} dB; confianca {conf}")
+    if rate != pedal.DEVICE_RATE: print(f"  aviso: a pedaleira roda a {pedal.DEVICE_RATE} Hz; outro valor so para testar o que o editor aceita")
+    print("  carregue pelo editor oficial (User IR) ou com `guitartone ir-upload`; depois troque CAB+EQ do plano pelo User IR e rode `match` de novo para conferir")
+
+
+def reamp_eq_curve(gains):
+    import reamp
+    return reamp.eq_basis() @ np.array(gains, float)
+
+
+def cmd_ir_upload(o):
+    """Envia um wav ja gerado (44.1k/24 bit) para um User IR VAZIO. Sem --write so mostra. NAO testado na pedaleira."""
+    import soundfile as sf
+    from ampero2.ir import USER_IR_BASE, ir_image, IR_SAMPLES
+    from ampero2.protocol import IR_UPLOAD_KIND, frames_for_upload
+    import irgen, reamp
+    h, rate = sf.read(o.wav, dtype="float64")
+    if h.ndim > 1: die("IR precisa ser mono")
+    if rate != pedal.DEVICE_RATE: die(f"o upload pela USB espera {pedal.DEVICE_RATE} Hz (o wav tem {rate}); gere com `guitartone ir` sem --rate")
+    if not 1 <= o.slot <= pedal.USER_IR_SLOTS: die(f"User IR 1-{pedal.USER_IR_SLOTS}")
+    name = (o.name or Path(o.wav).stem)[:31]
+    img = ir_image(USER_IR_BASE + o.slot - 1, name, irgen.samples24(h, IR_SAMPLES))
+    frames = frames_for_upload(IR_UPLOAD_KIND, img)
+    print(f"User IR {o.slot} <- {o.wav} como {name!r}: {len(h)} amostras (envia {IR_SAMPLES}), {len(frames)} quadros SysEx")
+    if not o.write: print("DRY-RUN (nada enviado). Use --write para enviar."); return
+    fw = firmware()
+    if fw != KNOWN_FW: die(f"firmware {fw}; o upload foi mapeado na {KNOWN_FW}")
+    used = reamp.json_inventory(sys.modules[__name__])
+    if o.slot in used: die(f"User IR {o.slot} ja tem {used[o.slot]!r}: escolha um vazio (nao ha como fazer backup de IR pela USB)")
+    amp_setup()
+    with RawAmpero() as d: ack = d.send_frames(frames)
+    after = reamp.json_inventory(sys.modules[__name__])
+    if after.get(o.slot, "").strip() != name.strip(): die(f"o inventario nao mostra o IR novo (ack {ack.payload.hex() if ack else None})")
+    print(f"enviado e conferido no inventario: User IR {o.slot} = {after[o.slot]!r}. Rode `guitartone cabs` para medi-lo")
+
+
+def cmd_device(o):
+    """Fase 0: o que da para conferir sozinho. Grava docs-ready JSON em pedal.json["device"]."""
+    out = {"firmware": None, "known_firmware": KNOWN_FW}
+    midi = [p.parent.name for p in Path("/proc/asound").glob("card*/midi0") if "Ampero" in p.read_text()[:80]]
+    out["usb_midi"] = bool(midi)
+    try:
+        out["firmware"] = firmware()
+        import ast
+        inv = amp("inventory").splitlines()
+        for kind in ("clones", "nams", "irs"):
+            line = next((l for l in inv if l.startswith(kind + " ")), None)
+            out[kind] = {int(k): v.strip() for k, v in ast.literal_eval(line[len(kind) + 1:]).items() if v.strip()} if line else None
+    except SystemExit as e:
+        out["error"] = str(e)
+    try:
+        rates = []
+        for x in json.loads(subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=10).stdout or "[]"):
+            props = ((x.get("info") or {}).get("props") or {})
+            if "Ampero" in props.get("node.name", ""):
+                rates.append({"node": props.get("node.name"), "class": props.get("media.class"), "channels": props.get("audio.channels"),
+                              "rate": props.get("audio.rate") or props.get("node.rate")})
+        out["pipewire"] = rates
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+        out["pipewire"] = f"erro: {e}"
+    out["nam_firmware_ok"] = bool(out["firmware"]) and tuple(map(int, out["firmware"][1:].split("."))) >= (1, 7, 0)
+    out["dsp_table"] = {c: {"cost": v, "source": s, "confidence": k} for c, (v, s, k) in pedal.dsp_table().items()}
+    out["ir_defaults"] = pedal.ir_defaults()
+    out["checked_at"] = datetime.now().isoformat(timespec="seconds")
+    loc = pedal.local(); loc["device"] = out
+    pedal.LOCAL.write_text(json.dumps(loc, indent=1, ensure_ascii=False))
+    print(json.dumps(out, indent=1, ensure_ascii=False))
+    print(f"gravado em {pedal.LOCAL}. O que nao da para medir daqui esta em docs/device.md")
+
+
 def cmd_apply(o):
     plan = json.loads(Path(o.plan).read_text())
     show(plan)
+    ready(plan)
     blocks = {b["slot"]: b for b in plan["blocks"]}
     seq = [["load", o.dest], ["scene", 1]]
     seq += [["model", s, b["category"], b["model"]] for s, b in blocks.items()]
@@ -553,12 +756,23 @@ def main():
     s = sp.add_parser("analyze"); s.add_argument("source"); s.add_argument("--start", type=float); s.add_argument("--end", type=float)
     s.add_argument("--isolated", action="store_true", help="o arquivo ja e so guitarra")
     s.add_argument("--amp"); s.add_argument("--cab"); s.add_argument("--drive"); s.add_argument("--reverb", action="store_true")
-    s.add_argument("--target", default="", help="captador da gravacao: single ponte, humbucker braco, single 2/4, p90..."); s.set_defaults(f=cmd_analyze)
+    s.add_argument("--target", default="", help="captador da gravacao: single ponte, humbucker braco, single 2/4, p90...")
+    s.add_argument("--strategy", choices=["blocks", "nam"], default="blocks", help="blocks: amp Hotone; nam: modelo NAM A2 carregado + caixa/IR")
+    s.add_argument("--nam-slot", type=int, help="NAM Slot 1-30 a usar"); s.add_argument("--nam", help="familia/nome preferido do NAM (ex. 'Dumble')")
+    s.set_defaults(f=cmd_analyze)
+    s = sp.add_parser("nam-slot", help="aponta o bloco NAM do plano para um slot"); s.add_argument("plan"); s.add_argument("slot", type=int); s.set_defaults(f=cmd_nam_slot)
+    s = sp.add_parser("ir", help="IR sob medida a partir do match"); s.add_argument("plan")
+    s.add_argument("--rate", type=int, help="padrao 44100 (a pedaleira)"); s.add_argument("--samples", type=int, help="padrao 2048")
+    s.add_argument("--bits", type=int, choices=[16, 24, 32]); s.add_argument("--max-fix", type=float, default=9.0); s.set_defaults(f=cmd_ir)
+    s = sp.add_parser("ir-upload", help="envia um IR para um User IR vazio (dry-run sem --write)"); s.add_argument("wav"); s.add_argument("slot", type=int)
+    s.add_argument("--name"); s.add_argument("--write", action="store_true"); s.set_defaults(f=cmd_ir_upload)
+    sp.add_parser("device", help="checagens da fase 0").set_defaults(f=cmd_device)
     sp.add_parser("patches").set_defaults(f=cmd_patches); sp.add_parser("backup").set_defaults(f=cmd_backup)
     s = sp.add_parser("audition", help="toca o plano sem salvar"); s.add_argument("plan", nargs="?"); s.add_argument("--stop", action="store_true"); s.set_defaults(f=cmd_audition)
     s = sp.add_parser("set", help="knob ao vivo durante audition"); s.add_argument("slot", type=int); s.add_argument("index", type=int); s.add_argument("value", type=float); s.set_defaults(f=cmd_set)
     s = sp.add_parser("search", help="escolhe amp + ganho + caixa + EQ por reamp"); s.add_argument("plan"); s.add_argument("--take", required=True)
-    s.add_argument("--amp", action="append", help="amp a incluir (nome do catalogo ou real)"); s.add_argument("--limit", type=int, default=8); s.set_defaults(f=cmd_search)
+    s.add_argument("--amp", action="append", help="amp a incluir (nome do catalogo ou real)"); s.add_argument("--limit", type=int, default=8)
+    s.add_argument("--nam", action="store_true", help="inclui os NAM carregados"); s.add_argument("--only-nam", action="store_true"); s.set_defaults(f=cmd_search)
     sp.add_parser("cabs", help="mede a resposta de todas as caixas e IRs (~4 min, pedaleira parada)").set_defaults(f=cmd_cabs)
     s = sp.add_parser("match", help="escolhe CAB/IR e EQ por reamp"); s.add_argument("plan"); s.add_argument("--take", required=True)
     s.add_argument("--prefer", choices=["auto", "cab", "ir"], default="auto"); s.set_defaults(f=cmd_match)

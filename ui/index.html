@@ -197,7 +197,7 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
     <label for="cab">Caixa, se souber</label><input type="text" id="cab"><span></span>
     <label for="drive">Drive, se souber</label><input type="text" id="drive" placeholder="Klon Centaur"><span></span>
   </div>
-  <p class="row"><label class="chk"><input type="checkbox" id="rv"> Incluir reverb</label><button class="pri" id="analyze">Analisar</button></p>
+  <p class="row"><label class="chk"><input type="checkbox" id="rv"> Incluir reverb</label><select id="strat" aria-label="Estratégia do amp" title="NAM: usa um modelo NAM A2 já carregado na pedaleira (firmware 1.7.0) + caixa/IR"><option value="blocks">Amp da Hotone</option><option value="nam">Modelo NAM carregado</option></select><button class="pri" id="analyze">Analisar</button></p>
   <h2>Plano</h2>
   <select id="tone" aria-label="Plano"></select>
   <div id="plan" style="margin-top:10px;overflow-x:auto"></div>
@@ -363,7 +363,7 @@ $('ttrack').onchange=tsong;for(const i of['ta','tz'])$(i).oninput=est;$('tset').
 let tstop=0;$('tplay').onclick=()=>{const[a,z]=seg();if(!(z>a))return est();tstop=z;$('tau').currentTime=a;$('tau').play()};$('tau').ontimeupdate=()=>{if(tstop&&$('tau').currentTime>=tstop){$('tau').pause();tstop=0}};$('tau').onseeking=()=>{if($('tau').currentTime>tstop)tstop=0};
 $('cancel').onclick=()=>{$('cancel').hidden=true;go('job/cancel')};est();
 const tlog=t=>{$('tlog').textContent=t;$('tlog').hidden=!t};
-$('analyze').onclick=()=>{const[a,z]=seg();if(!(z-a>=5&&z-a<=300))return say('Escolha um trecho de 5 s a 5 min (ex.: 1:20 a 2:10).',1);$('tau').pause();tlog('');go('tone/analyze',{track:$('ttrack').value,start:a,end:z,amp:$('amp').value,cab:$('cab').value,drive:$('drive').value,reverb:$('rv').checked,target:$('tgt').value})};
+$('analyze').onclick=()=>{const[a,z]=seg();if(!(z-a>=5&&z-a<=300))return say('Escolha um trecho de 5 s a 5 min (ex.: 1:20 a 2:10).',1);$('tau').pause();tlog('');go('tone/analyze',{track:$('ttrack').value,start:a,end:z,amp:$('amp').value,cab:$('cab').value,drive:$('drive').value,reverb:$('rv').checked,target:$('tgt').value,strategy:$('strat').value})};
 function plan(){const t=lib.tones.find(t=>t.name===$('tone').value);$('plan').replaceChildren();if(!t){$('plan').textContent='Nenhum plano ainda.';mres();return}const a=t.plan.analysis;
   const gu=t.plan.guitar;if(gu)$('plan').append(el('p',{},el('b',{textContent:`${gu.guitar}: ${gu.voicing}`}),...gu.notes.map(n=>el('span',{className:'hint',style:'display:block',textContent:n}))));mres(t.plan.match);
   $('plan').append(el('p',{className:'hint',textContent:`Ganho ${a.gain} (confiança ${a.gain_confidence}); delay ${a.delay_ms?a.delay_ms+' ms':'não detectado'}. Não estimado: ${t.plan.nao_estimado.join(', ')}.`}),

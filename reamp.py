@@ -9,6 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
+import pedal
+
 ROOT = Path(__file__).resolve().parent
 CABS = ROOT / "cabs.json"
 RATE, N = 48000, 8192                       # periodo do multisseno: sem variancia de ruido
@@ -135,7 +137,7 @@ class Rig:
         try:
             lab = self.blank_slot(); time.sleep(.5)
             print(f"usando o buffer do slot vazio {lab} (nada sera salvo); volto para {start}", flush=True)
-            self.cmd("scene", 1); self.cmd("input-source", "usb34")
+            self.cmd("scene", 1); self.cmd("input-source", pedal.REAMP_INPUT_SOURCE)
             yield self
         finally:
             STOP["now"] = False             # a volta nao pode ser cancelada
@@ -152,8 +154,9 @@ class Rig:
 
     @contextmanager
     def playing(self, mono):
-        """Toca `mono` (float, 48k) so na USB OUT 3/4, compensando o volume do PC, e grava os 10 canais."""
-        ports = self.gr.port_names(self.src)[2:4]
+        """Toca `mono` (float, 48k) so na USB OUT de reamp (3/4), compensando o volume do PC, e grava os 10 canais (8 da pedaleira + 2)."""
+        a, b = pedal.USB_OUT["reamp"]
+        ports = self.gr.port_names(self.src)[a:b + 1]
         g = 1 / max(self.sink_gain(), 1e-3)
         with tempfile.TemporaryDirectory() as td:
             td = Path(td); raw = td / "audio.f32"
@@ -179,7 +182,7 @@ class Rig:
     @staticmethod
     def read(raw, a, b):
         with raw.open("rb") as f:
-            f.seek(a * 40); return np.frombuffer(f.read((b - a) * 40), "<f4").reshape(-1, 10)[:, 0].copy()
+            f.seek(a * 40); return np.frombuffer(f.read((b - a) * 40), "<f4").reshape(-1, 10)[:, pedal.WET].copy()
 
     def grab(self, raw, settle=.6, dur=1.0):
         end = time.monotonic() + settle
@@ -262,7 +265,7 @@ def match(gt, gr, plan, ref, ref_sr, di):
     if not CABS.exists(): gt.die("meça as caixas e IRs primeiro")
     saved = json.loads(CABS.read_text())
     R = ltas(ref, ref_sr)
-    pre = [b for b in plan["blocks"] if b["category"] in ("DYN", "DRV", "AMP", "WAH")]
+    pre = [b for b in plan["blocks"] if b["category"] in ("DYN", "DRV", "WAH", *pedal.AMP_LIKE)]
     amp_slot = len(pre)
     with Rig(gt, gr).session() as rig:
         if json_inventory(gt) != {int(k): v for k, v in saved["irs"].items()}: gt.die("os IRs da pedaleira mudaram: meça de novo")
@@ -283,7 +286,10 @@ def match(gt, gr, plan, ref, ref_sr, di):
             rig.set_model(amp_slot, r["category"], r["model"])
             for i, v in enumerate(r["eq"]): rig.cmd("param", amp_slot + 1, i, f"{v:g}")
             rig.power(range(amp_slot + 2))
-            real[tag] = {**r, "measured": round(dist(R, ltas(send_di(rig, di), RATE)), 2)}
+            got = ltas(send_di(rig, di), RATE)
+            real[tag] = {**r, "measured": round(dist(R, got), 2), "residual_db": [round(float(v), 2) for v in R - got]}
+    for v in real.values():         # resposta da caixa medida (cabs.json): base para um IR sob medida
+        v["cab_db"] = next(c["db"] for c in saved["cabs"] if c["model"] == v["model"] and c["category"] == v["category"])
     return {"ranking": ranked[:12], "real": real, "repeatability": repeatability(ref, ref_sr)}
 
 
@@ -319,6 +325,7 @@ def score(ref_ltas, ref_char, amp_out, cabs):
 
 
 def gain_knob(cat, category, model):
+    """(indice, min, max) do knob de ganho. NAM: Input (-20..20 dB); Sound Clone: Gain."""
     m = cat.find(category, model)
     p = next((p for p in m.params if p.name in ("Gain", "Volume", "Volume 1", "Input")), None)
     return (p.index, float(p.min), float(p.max)) if p else None
@@ -344,7 +351,9 @@ def amp_candidates(gt, gain_class, extra=(), limit=8):
 
 
 def search_amp(gt, gr, plan, ref, ref_sr, di, candidates, levels=(.3, .55, .8)):
-    """Testa amps x ganhos com o seu sinal seco em loop; escolhe amp, ganho, caixa e EQ e confere tudo por reamp."""
+    """Testa amps x ganhos com o seu sinal seco em loop; escolhe amp, ganho, caixa e EQ e confere tudo por reamp.
+    candidates: nomes de AMP ou pares (categoria, modelo), ex. ("NAM", "NAM Slot 3")."""
+    candidates = [c if isinstance(c, tuple) else ("AMP", c) for c in candidates]
     if not CABS.exists(): gt.die("meça as caixas e IRs primeiro")
     saved = json.loads(CABS.read_text()); cat = gt.catalog()
     R, RC = ltas(ref, ref_sr), character(ref, ref_sr)
@@ -358,9 +367,9 @@ def search_amp(gt, gr, plan, ref, ref_sr, di, candidates, levels=(.3, .55, .8)):
             for k in b["knobs"]: rig.cmd("param", s, k["index"], f"{k['value']:g}")
         with rig.playing(loop) as (raw, play):
             first = True
-            for n, model in enumerate(candidates):
-                gk = gain_knob(cat, "AMP", model)
-                rig.set_model(a_slot, "AMP", model)
+            for n, (acat, model) in enumerate(candidates):
+                gk = gain_knob(cat, acat, model)
+                rig.set_model(a_slot, acat, model)
                 if first: rig.power(range(a_slot + 1))
                 for lv in levels if gk else (None,):
                     if gk: rig.cmd("param", a_slot, gk[0], f"{gk[1] + lv * (gk[2] - gk[1]):g}")
@@ -368,12 +377,12 @@ def search_amp(gt, gr, plan, ref, ref_sr, di, candidates, levels=(.3, .55, .8)):
                     first = False
                     if np.abs(out).max() < 1e-4: continue
                     s = score(R, RC, out, saved["cabs"])
-                    tried.append({"amp": model, "gain": None if gk is None else round(gk[1] + lv * (gk[2] - gk[1]), 1), "gain_index": gk and gk[0], **s})
+                    tried.append({"amp_category": acat, "amp": model, "gain": None if gk is None else round(gk[1] + lv * (gk[2] - gk[1]), 1), "gain_index": gk and gk[0], **s})
                     print(f"{100*len(tried)//(len(candidates)*len(levels)):3d}%|#| {len(tried)} [00:00<{int((len(candidates)*len(levels)-len(tried))*(len(di)/RATE+1.1))//60:02d}:{int((len(candidates)*len(levels)-len(tried))*(len(di)/RATE+1.1))%60:02d}, {model} {lv}]", file=sys.stderr, flush=True)
             if not tried: gt.die("o reamp voltou mudo")
             best = min(tried, key=lambda t: t["total"])
             # confere de verdade: amp + ganho + caixa + EQ montados, mesmo loop
-            rig.set_model(a_slot, "AMP", best["amp"])
+            rig.set_model(a_slot, best["amp_category"], best["amp"])
             if best["gain_index"] is not None: rig.cmd("param", a_slot, best["gain_index"], f"{best['gain']:g}")
             rig.set_model(a_slot + 1, best["category"], best["model"]); rig.set_model(a_slot + 2, "EQ", "Graphic EQ")
             for i, v in enumerate(best["eq"]): rig.cmd("param", a_slot + 2, i, f"{v:g}")
