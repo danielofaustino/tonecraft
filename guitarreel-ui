@@ -389,6 +389,67 @@ def save_plan(tone, blocks):
     return p
 
 
+# ---------- configuracao ----------
+SIZES = ("1920x1080", "1280x720", "960x540", "640x480")
+PRESETS = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium")
+
+
+def cameras():
+    """Webcams (V4L2, no 0 de cada aparelho) com id USB e nome."""
+    out, base = [], Path("/sys/class/video4linux")
+    for d in sorted(base.iterdir(), key=lambda p: int(p.name[5:]) if p.name[5:].isdigit() else 999) if base.exists() else []:
+        try:
+            if (d / "index").read_text().strip() != "0": continue
+            usb = (d / "device").resolve().parent
+            uid = f"{(usb / 'idVendor').read_text().strip()}:{(usb / 'idProduct').read_text().strip()}"
+            out.append({"id": uid, "name": (d / "name").read_text().strip(), "dev": f"/dev/{d.name}"})
+        except OSError:
+            continue
+    return out
+
+
+def pedal_checks():
+    """O que da para conferir sem falar com a pedaleira (nao disputa o MIDI)."""
+    usb = []
+    for d in Path("/sys/bus/usb/devices").glob("*"):
+        try:
+            if (d / "idVendor").read_text().strip() == "84ef": usb.append((d / "product").read_text().strip())
+        except OSError: pass
+    midi = any("Ampero" in p.read_text()[:80] for p in Path("/proc/asound").glob("card*/midi0"))
+    try: src, snk = gr.ampero_nodes(); prof = "pro-audio" if "pro-audio" in src else "surround 7.1"
+    except SystemExit: src = snk = prof = None
+    vol = None
+    try: vol = float(gr.run("wpctl", "get-volume", sink_id()).split()[1])
+    except (SystemExit, Fail, ValueError, IndexError): pass
+    return {"usb": sorted(usb), "midi": midi, "audio_in": src, "audio_out": snk, "profile": prof, "pc_volume": vol,
+            "ok": bool(usb and midi and src and snk)}
+
+
+def settings():
+    c = gr.cfg()
+    return {"config": {k: c[k] for k in ("camera", "size", "lufs", "preset", "rtl_ms", "video_offset_ms", "gain_backing_db")},
+            "cameras": cameras(), "sizes": SIZES, "presets": PRESETS, "pedal": pedal_checks()}
+
+
+def save_settings(b):
+    c = json.loads(gr.CONFIG.read_text()) if gr.CONFIG.exists() else {}
+    cams = {x["id"] for x in cameras()}
+    if "camera" in b:
+        if b["camera"] not in cams: raise Fail("webcam nao encontrada")
+        c["camera"] = b["camera"]
+    if "size" in b:
+        if b["size"] not in SIZES: raise Fail("resolucao invalida")
+        c["size"] = b["size"]
+    if "preset" in b:
+        if b["preset"] not in PRESETS: raise Fail("preset invalido")
+        c["preset"] = b["preset"]
+    if "lufs" in b: c["lufs"] = round(num(b["lufs"], -23, -9, "volume do video"), 1)
+    if "gain_backing_db" in b: c["gain_backing_db"] = round(num(b["gain_backing_db"], -20, 6, "backing"), 1)
+    tmp = gr.CONFIG.with_suffix(".tmp"); tmp.write_text(json.dumps(c, indent=1)); tmp.replace(gr.CONFIG)
+    if ("camera" in b or "size" in b) and STATE["rec"] == "idle": CAM.release()     # a previa volta com a camera nova
+    return settings()
+
+
 # ---------- NAM / IR / Sound Clone ----------
 LIBDIR = gr.ROOT / "nams_irs"
 SLOT_KINDS = {"nams": (".nam", "nam-upload", 30), "irs": (".wav", "ir-upload", 50), "clones": (".clo", "clone-upload", 30)}
@@ -532,6 +593,10 @@ def api(path, b):
     elif path == "tone/stop":
         bump(audition=None)
         job("Voltando ao patch de antes", [ROOT / "guitartone", "audition", "--stop"], cancellable=False, quiet=False)
+    elif path == "settings": return settings()
+    elif path == "settings/save":
+        if STATE["rec"] != "idle": raise Fail("gravando: espere terminar")
+        return save_settings(b)
     elif path == "slots/files": return slot_files()
     elif path == "patches/list":
         job("Lendo os patches", [ROOT / "guitartone", "patch-list"], lambda o: {"patches": json.loads(next(l for l in reversed(o.splitlines()) if l.startswith("PATCHES "))[8:])},

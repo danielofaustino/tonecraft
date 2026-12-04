@@ -232,6 +232,8 @@ aside{background:linear-gradient(180deg,#16120f,#0e0c0a);border-left-color:#2c26
   <button role="tab" data-tab="guitarra"><span class="led"></span>Guitarras</button>
   <h6>Aprender</h6>
   <button role="tab" data-tab="aprender"><span class="led"></span>Timbragem na Ampero</button>
+  <h6>Sistema</h6>
+  <button role="tab" data-tab="config"><span class="led"></span>Configurações</button>
   <div class="foot"><i id="pdot"></i><span id="pstat">pedaleira: ?</span></div>
 </nav>
 <main>
@@ -393,6 +395,28 @@ aside{background:linear-gradient(180deg,#16120f,#0e0c0a);border-left-color:#2c26
   <h2>USB</h2><div id="iusb"></div>
 </section>
 
+<section id="config" hidden>
+  <h2 style="margin-top:0">Pedaleira</h2>
+  <div class="cards" id="cpedal"></div>
+  <p class="row" style="margin-top:12px"><button class="pri" id="ctest">Testar comunicação</button><button id="cvol100">Volume do PC para a Ampero em 100%</button><button id="crefresh">Atualizar</button></p>
+  <ul class="hint" id="chelp"></ul>
+  <h2>Câmera</h2>
+  <div class="form">
+    <label for="ccam">Webcam</label><select id="ccam"></select><span></span>
+    <label for="csize">Resolução</label><select id="csize"></select><span></span>
+  </div>
+  <p class="hint">A prévia aparece à direita. Foco, exposição, branco e zoom ficam no passo Gravar, em "Câmera".</p>
+  <h2>Vídeo e mixagem</h2>
+  <div class="form">
+    <label for="clufs">Volume do vídeo (LUFS)</label><input type="range" id="clufs" min="-23" max="-9" step=".5"><output id="clufso"></output>
+    <label for="cback">Backing padrão</label><input type="range" id="cback" min="-20" max="6" step=".5"><output id="cbacko"></output>
+    <label for="cpreset">Velocidade do render</label><select id="cpreset"></select><span></span>
+    <label>Latência medida</label><span id="crtl"></span><span></span>
+  </div>
+  <p class="hint">−14 LUFS é o padrão de Instagram, YouTube e TikTok. "veryfast" gera o vídeo rápido, com qualidade quase igual à do "medium". A latência se mede no passo Finalizar, em "Calibrar", com um cabo do FX SEND ao FX RETURN.</p>
+  <p class="row"><button class="pri" id="csave">Salvar configurações</button><span class="mut" id="csaved"></span></p>
+</section>
+
 <section id="aprender" hidden>
   <p class="row"><label class="chk"><input type="radio" name="ltag" value="" checked> Tudo</label><label class="chk"><input type="radio" name="ltag" value="ao vivo"> Ao vivo</label><label class="chk"><input type="radio" name="ltag" value="gravação"> Gravação</label></p>
   <div class="learn"><nav id="llist" aria-label="Lições"></nav><article class="lesson" id="lbody"></article></div>
@@ -431,9 +455,10 @@ const PAGE={musica:['Criar · passo 1','Música','Busque no YouTube ou cole um l
   patches:['Pedaleira','Patches','Os 300 patches da Ampero: nomes, o que tem em cada um e backup.'],
   info:['Pedaleira','Ampero II Stage','Firmware, níveis de gravação, uso de DSP medido e avisos.'],
   guitarra:['Equipamento','Guitarras','Seus instrumentos: tipo, captadores e chave. O ToneCraft usa isso para sugerir a posição certa.'],
-  aprender:['Aprender','Timbragem na Ampero','Como montar timbres para o palco e para a gravação na Ampero II Stage.']};
+  aprender:['Aprender','Timbragem na Ampero','Como montar timbres para o palco e para a gravação na Ampero II Stage.'],
+  config:['Sistema','Configurações','Webcam, conexão com a pedaleira e padrões do vídeo.']};
 function tab(n){if(!PAGE[n])n='musica';const sec=ALIAS[n]||n;for(const b of document.querySelectorAll('#side button'))b.setAttribute('aria-selected',b.dataset.tab===n);for(const s of document.querySelectorAll('main section'))s.hidden=s.id!==sec;
-  document.body.classList.toggle('stage-on',n==='gravar'||n==='final');const[k,t,d]=PAGE[n];$('pkick').textContent=k;$('ptitle').textContent=t;$('psub').textContent=d;
+  document.body.classList.toggle('stage-on',n==='gravar'||n==='final'||n==='config');if(n==='config')cload();const[k,t,d]=PAGE[n];$('pkick').textContent=k;$('ptitle').textContent=t;$('psub').textContent=d;
   if(sec==='slots')slmode(n);if(n==='aprender')lrender();if(n==='guitarra')gtypes();
   if(n!=='final')mixstop();if(n!=='musica'){$('yt').hidden=true;$('yt').src='about:blank'}if(n==='final')loadWave();if(n==='timbre'){tsong();edload()}else $('tau').pause();history.replaceState(null,'','#'+n);main_scroll()}
 const main_scroll=()=>document.querySelector('main').scrollTo(0,0);
@@ -728,6 +753,31 @@ es.addEventListener('message',lcd);for(const i of['bpm','tone'])$(i).addEventLis
 $('trec').onclick=()=>{if((location.hash.slice(1))!=='gravar'&&S.rec==='idle'){tab('gravar');return say('Confira backing, contagem e câmera; depois aperte ● de novo para gravar.')}$('rec').click()};
 $('tlis').onclick=()=>{if(location.hash.slice(1)!=='timbre')tab('timbre');if(ed)$('tlisten').click();else say('Escolha um plano de timbre primeiro.',1)};
 for(const b of document.querySelectorAll('#side button'))b.addEventListener('click',lcd);lcd();
+
+/* ===== configuracoes ===== */
+let CF=null;
+async function cload(){try{CF=await post('settings');cdraw()}catch(e){say(e.message,1)}}
+function cdraw(){const c=CF.config,p=CF.pedal;
+  const card=(h,ok,big,sub)=>el('div',{className:'card'},el('h3',{textContent:h}),el('div',{className:'big',style:`color:${ok?'var(--ok)':'var(--rec)'}`,textContent:big}),el('div',{className:'hint',textContent:sub||''}));
+  $('cpedal').replaceChildren(card('USB',p.usb.length,p.usb.length?'conectada':'não encontrada',p.usb.join(' · ')||'cabo USB-C ligado e pedaleira ligada?'),
+    card('MIDI (controle)',p.midi,p.midi?'ok':'sem porta','é por onde o ToneCraft lê e grava patches, NAM e IR'),
+    card('Áudio (PipeWire)',!!p.audio_in,p.audio_in?'ok':'sem áudio',p.profile?`perfil ${p.profile}`:'a Ampero não aparece como placa de som'),
+    card('Volume do PC → Ampero',p.pc_volume!=null&&p.pc_volume>=.99,p.pc_volume!=null?Math.round(p.pc_volume*100)+'%':'—','100% faz a gravação voltar no mesmo nível em que foi gravada'));
+  const help=[];if(!p.ok)help.push('Ligue a pedaleira, conecte o USB-C direto no computador (sem hub, se der) e clique em Atualizar.');
+  help.push('Feche o app do celular (Bluetooth) enquanto usa o ToneCraft: a pré-escuta dele pode prender a pedaleira.');
+  if(p.pc_volume!=null&&p.pc_volume<.99)help.push('Volume do PC abaixo de 100%: a gravação vai parecer mais baixa e mais fina que o fone.');
+  $('chelp').replaceChildren(...help.map(h=>el('li',{textContent:h})));
+  const miss=!CF.cameras.some(x=>x.id===c.camera);
+  $('ccam').replaceChildren(...(miss?[el('option',{value:'',textContent:`${c.camera} (configurada, não conectada agora)`,selected:true})]:[]),...CF.cameras.map(x=>el('option',{value:x.id,textContent:`${x.name} (${x.id})`,selected:x.id===c.camera})),...(CF.cameras.length?[]:[el('option',{value:'',textContent:'nenhuma webcam encontrada'})]));
+  $('csize').replaceChildren(...CF.sizes.map(x=>el('option',{value:x,textContent:x.replace('x',' × '),selected:x===c.size})));
+  $('cpreset').replaceChildren(...CF.presets.map(x=>el('option',{value:x,textContent:x,selected:x===c.preset})));
+  $('clufs').value=c.lufs;$('clufso').textContent=c.lufs+' LUFS';$('cback').value=c.gain_backing_db;$('cbacko').textContent=c.gain_backing_db+' dB';
+  $('crtl').textContent=c.rtl_ms?c.rtl_ms+' ms':'não calibrada'}
+$('clufs').oninput=()=>$('clufso').textContent=$('clufs').value+' LUFS';$('cback').oninput=()=>$('cbacko').textContent=$('cback').value+' dB';
+$('crefresh').onclick=cload;$('ctest').onclick=()=>{go('info');tab('info')};
+$('cvol100').onclick=async()=>{try{await post('volume',{value:1});await cload();say('Volume do PC para a Ampero em 100%. Controle o volume no knob do fone da pedaleira.')}catch(e){say(e.message,1)}};
+$('csave').onclick=async()=>{const b={size:$('csize').value,preset:$('cpreset').value,lufs:+$('clufs').value,gain_backing_db:+$('cback').value};if($('ccam').value)b.camera=$('ccam').value;
+  try{CF=await post('settings/save',b);cdraw();$('csaved').textContent='salvo';setTimeout(()=>$('csaved').textContent='',3000)}catch(e){say(e.message,1)}};
 </script>
 </body>
 </html>
