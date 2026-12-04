@@ -1,0 +1,19 @@
+#!/bin/sh
+# ToneCraft: sobe o servidor local (se ainda nao estiver rodando) e abre o app numa janela propria do Chrome/Chromium.
+#   ./tonecraft          abre
+#   ./tonecraft --stop   para o servidor
+set -e
+DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+URL="http://127.0.0.1:8765"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/tonecraft"; mkdir -p "$STATE"
+if [ "$1" = "--stop" ]; then pkill -f "$DIR/guitarreel-ui" && echo "ToneCraft parado" || echo "nao estava rodando"; exit 0; fi
+if ! curl -s -o /dev/null "$URL/"; then
+  nohup "$DIR/guitarreel-ui" --no-open >"$STATE/server.log" 2>&1 &
+  i=0; until curl -s -o /dev/null "$URL/"; do i=$((i+1)); [ $i -gt 60 ] && { echo "o servidor nao subiu: veja $STATE/server.log"; exit 1; }; sleep .25; done
+fi
+for b in google-chrome chromium chromium-browser; do
+  if command -v "$b" >/dev/null; then
+    exec "$b" --app="$URL/" --class=ToneCraft --user-data-dir="$STATE/browser" --no-first-run --no-default-browser-check >/dev/null 2>&1
+  fi
+done
+xdg-open "$URL/"      # sem Chrome/Chromium: abre no navegador padrao

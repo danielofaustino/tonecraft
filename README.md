@@ -1,4 +1,13 @@
-# guitarreel — Ampero II Stage on Linux: record, film, publish
+# ToneCraft: Ampero II Stage on Linux (tone, record, film, publish)
+
+    ./tonecraft                          # opens the app in its own window (starts the local server if needed)
+    ./install-desktop.sh                 # adds ToneCraft to the Ubuntu app menu (remove: ~/.local/share/applications/tonecraft.desktop)
+
+The app (sidebar): Criar (Música → Timbre → Gravar → Finalizar), Pedaleira (NAM Manager, IR e Sound Clone, Patches,
+Ampero II Stage info), Guitarras (pick your guitar type from drawings) and Aprender (tone lessons for live and recording).
+Under the hood it is still `guitarreel-ui` (local server on 127.0.0.1) + the `guitarreel` and `guitartone` CLIs below.
+
+## Command line (formerly "guitarreel")
 
 Unofficial Linux tools for the **Hotone Ampero II Stage**: record guitar + backing track + webcam in sync,
 render a vertical 1080x1920 video (Shorts / Reels / TikTok), and draft a pedal patch from a recording.

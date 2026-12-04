@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""guitarreel-ui - interface local no navegador (so 127.0.0.1). Uso: ./guitarreel-ui [--port 8765] [--no-open]
+"""guitarreel-ui (ToneCraft) - interface local no navegador (so 127.0.0.1). Uso: ./guitarreel-ui [--port 8765] [--no-open]
 
 So orquestra: gravacao vem de `guitarreel`, timbre de `guitartone`, busca/download do yt-dlp.
 """
@@ -533,6 +533,14 @@ def api(path, b):
         bump(audition=None)
         job("Voltando ao patch de antes", [ROOT / "guitartone", "audition", "--stop"], cancellable=False, quiet=False)
     elif path == "slots/files": return slot_files()
+    elif path == "patches/list":
+        job("Lendo os patches", [ROOT / "guitartone", "patch-list"], lambda o: {"patches": json.loads(next(l for l in reversed(o.splitlines()) if l.startswith("PATCHES "))[8:])},
+            cancellable=False, quiet=False)
+    elif path == "patches/backup":
+        job("Backup dos 300 patches (le um por um)", [ROOT / "guitartone", "backup"], lambda o: {"backup_done": o.strip().splitlines()[-1]}, cancellable=False, quiet=False)
+    elif path == "info":
+        job("Lendo a Ampero", [ROOT / "guitartone", "info"], lambda o: {"info": json.loads(next(l for l in reversed(o.splitlines()) if l.startswith("INFO "))[5:])},
+            cancellable=False, quiet=False)
     elif path == "slots/list": job("Lendo os slots da Ampero", [ROOT / "guitartone", "slots"], slots_out, cancellable=False, quiet=False)
     elif path == "slots/upload":
         kind = b.get("kind")
@@ -589,6 +597,10 @@ class H(BaseHTTPRequestHandler):
                 return CAM.stream(self.wfile)
             if u.path == "/events": return self.events()
             if u.path == "/gear.js": return self.send(200, (ROOT / "ui/gear.js").read_bytes(), "text/javascript; charset=utf-8")
+            if m := re.fullmatch(r"/ui/([a-z0-9_-]+)\.(js|svg|css)", u.path):      # arquivos estaticos da interface (so os de ui/)
+                f = ROOT / "ui" / f"{m[1]}.{m[2]}"
+                if not f.is_file(): return self.send(404)
+                return self.send(200, f.read_bytes(), {"js": "text/javascript", "svg": "image/svg+xml", "css": "text/css"}[m[2]] + "; charset=utf-8")
             if u.path == "/preview.mp4": return self.media(safe(gr.TAKES, parse_qs(u.query).get("take", [""])[0]) / "preview.mp4", False)
             if u.path == "/stem": return self.send(200, stem_wav(parse_qs(u.query)), "audio/wav")
             m = re.fullmatch(r"/media/(out|track)/([^/]+)", unquote(u.path))
@@ -648,7 +660,7 @@ if __name__ == "__main__":
     o = ap.parse_args(); PORT = o.port
     for d in (gr.TRACKS, gr.TAKES, gr.OUT): d.mkdir(exist_ok=True)
     srv = Server(("127.0.0.1", PORT), H)
-    print(f"guitarreel em http://127.0.0.1:{PORT}  (Ctrl+C para sair)", flush=True)
+    print(f"ToneCraft em http://127.0.0.1:{PORT}  (Ctrl+C para sair)", flush=True)
     if not o.no_open: threading.Timer(0.5, webbrowser.open, [f"http://127.0.0.1:{PORT}"]).start()
     for sig in (signal.SIGINT, signal.SIGTERM): signal.signal(sig, signal.default_int_handler)   # fecha limpo mesmo em segundo plano
     try: srv.serve_forever()

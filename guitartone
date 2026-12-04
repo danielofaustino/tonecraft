@@ -916,6 +916,82 @@ def cmd_nam_compare(o):
     print("COMPARE " + json.dumps({"slots": res, "pairs": pairs}))
 
 
+def last_full_backup():
+    full = sorted(d for d in BACKUPS.glob("2*") if d.is_dir() and (d / "resumo.json").exists()) if BACKUPS.exists() else []
+    return full[-1] if full else None
+
+
+def describe(raw):
+    """Imagem de patch -> nome e corrente (categoria, modelo, ligado na cena 1). Offline."""
+    from ampero2 import patch
+    cat, img = catalog(), patch.parse_image(raw)
+    chain = []
+    for s, code in enumerate(img.slot_codes):
+        if code is None: continue
+        m = cat.by_code(code)
+        chain.append({"slot": s, "category": m.category if m else "?", "model": m.name if m else f"codigo {code}", "on": bool(img.powers[0][s])})
+    return {"name": img.header.name.strip(), "chain": chain}
+
+
+def cmd_patch_list(o):
+    """Os 300 patches: nomes ao vivo (so leitura, nao seleciona) + conteudo do ultimo backup completo (offline)."""
+    out = {"live": None, "current": None, "backup": None, "patches": []}
+    try:
+        live = {}
+        for line in amp("patches").splitlines():
+            lab, _, name = line.partition(" ")
+            if lab: live[lab] = name.strip()
+        out["live"] = True; out["current"] = current_label()
+    except SystemExit as e:
+        live, out["live"] = {}, False; out["error"] = str(e)
+    d = last_full_backup()
+    blanks = set(json.loads((d / "resumo.json").read_text()).get("vazios", [])) if d else set()
+    newer = {}
+    for f in sorted(BACKUPS.glob("A*-*.bin")) if BACKUPS.exists() else []:       # backups avulsos (antes de cada gravacao) sao mais novos
+        newer[f.name.rsplit("-", 2)[0]] = f
+    if d: out["backup"] = d.name
+    from ampero2 import protocol
+    labels = live.keys() if live else [protocol.patch_label(i) for i in range(pedal.PATCHES)]
+    for lab in labels:
+        e = {"label": lab, "name": live.get(lab)}
+        src = d / f"{lab}.bin" if d and (d / f"{lab}.bin").exists() else None
+        if src:
+            try:
+                info = describe(src.read_bytes()); e.update(chain=info["chain"], backup_name=info["name"], from_backup=d.name)
+                e["blank"] = not info["chain"]
+            except (ValueError, IndexError): pass
+        e["edited_since"] = lab in newer and (not d or newer[lab].stat().st_mtime > d.stat().st_mtime)
+        out["patches"].append(e)
+    print("PATCHES " + json.dumps(out, ensure_ascii=False))
+
+
+def cmd_info(_):
+    """Tudo o que a interface mostra sobre a pedaleira (so leitura)."""
+    out = {"firmware": None, "known_firmware": KNOWN_FW}
+    try:
+        out["firmware"] = firmware()
+        inv = {k: inventory(k) for k in KINDS}
+        out["counts"] = {k: [len(v), {"nams": pedal.NAM_SLOTS, "clones": pedal.CLONE_SLOTS, "irs": pedal.USER_IR_SLOTS}[k]] for k, v in inv.items()}
+        b = bytes.fromhex(amp("global", 2).strip())
+        lv = lambda i: int.from_bytes(b[i:i + 1], "little", signed=True)
+        out["rec_levels"] = {"1/2": lv(0), "3/4": lv(1), "5/6": lv(2), "7/8": lv(3)}
+        out["current"] = current_label()
+    except SystemExit as e:
+        out["error"] = str(e)
+    out["usb"] = {"in": {"1/2": "chain A", "3/4": "chain B", "5/6": "FX return", "7/8": "seco (entrada)"}, "out": {"1/2": "principal", "3/4": "reamp (entrada da chain)"},
+                  "rate_hz": pedal.USB_RATE, "device_rate_hz": pedal.DEVICE_RATE}
+    out["dsp"] = {c: {"cost": v, "source": s, "confidence": k} for c, (v, s, k) in pedal.dsp_table().items()}
+    out["dsp_notes"] = pedal.local().get("dsp_notes", {})
+    out["limits"] = {"patches": pedal.PATCHES, "slots": pedal.SLOTS, "scenes": pedal.SCENES, "ir": pedal.ir_defaults()}
+    out["avisos"] = ["Use o app do celular (Bluetooth) com o ToneCraft fechado: a pre-escuta do app pode prender a pedaleira em 'Previewing patch playback' (so desligar e ligar resolveu).",
+                     "Edicoes so funcionam na cena 1; o ToneCraft volta para ela sozinho.",
+                     "O EQ global nao afeta a USB: o que voce grava sai antes dele.",
+                     "Ler o patch selecionado devolve a edicao nao salva, nao o que esta guardado."]
+    if out.get("rec_levels", {}).get("1/2", 0) < -6:
+        out["avisos"].insert(0, f"REC LEVEL 1/2 em {out['rec_levels']['1/2']} dB: a gravacao fica baixa. 0 dB ainda deixa folga para a sua guitarra.")
+    print("INFO " + json.dumps(out, ensure_ascii=False))
+
+
 def cmd_slots(_):
     """Slots de NAM, Sound Clone e User IR (so leitura), em JSON numa linha "SLOTS {...}" para a interface."""
     fw = firmware()
@@ -1047,6 +1123,8 @@ def main():
     s.add_argument("--replace-duplicate-of", type=int, metavar="N", help="permite trocar o slot so se ele tiver o mesmo nome do slot N (copia)")
     s.set_defaults(f=cmd_nam_upload)
     sp.add_parser("slots", help="lista NAM, Sound Clone e User IR (JSON)").set_defaults(f=cmd_slots)
+    sp.add_parser("patch-list", help="os 300 patches (nomes ao vivo + conteudo do ultimo backup), JSON").set_defaults(f=cmd_patch_list)
+    sp.add_parser("info", help="resumo da pedaleira para a interface, JSON").set_defaults(f=cmd_info)
     s = sp.add_parser("nams", help="mede o perfil de cada NAM carregado por reamp (so leitura, ~7 min)"); s.add_argument("slots", type=int, nargs="*"); s.set_defaults(f=cmd_nams)
     s = sp.add_parser("nam-compare", help="compara NAMs carregados pelo som (so leitura)"); s.add_argument("slots", type=int, nargs="+"); s.set_defaults(f=cmd_nam_compare)
     sp.add_parser("device", help="checagens da fase 0").set_defaults(f=cmd_device)
