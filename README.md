@@ -1,6 +1,6 @@
 # ToneCraft
 
-**Timbres, gravação e vídeo com a Hotone Ampero II Stage, no Linux.** Gratuito e de código aberto (MIT), feito por um
+**Timbres, gravação e vídeo com a Hotone Ampero II Stage, no Linux.** Gratuito e de código aberto (**GPL-3.0**), feito por um
 guitarrista para facilitar a vida de quem usa a Ampero II Stage na saga dos timbres.
 
 > Projeto independente: não é afiliado, patrocinado nem aprovado pela Hotone nem pelo TONE3000.
@@ -108,7 +108,11 @@ Wrong ids or values can hang the pedal until a power cycle. Make an official Hot
 
 ## Credits and licences
 
-Our code is MIT. Nothing below is bundled; `setup.sh` fetches it.
+ToneCraft is free software: Copyright (C) 2026 Daniel Faustino, licensed under the **GNU General Public License v3.0**
+(GPL-3.0-only, see `LICENSE`). You may use, study, change and share it; if you distribute a modified version, you must
+release its source under the same license. Versions published before 2026-12-04 were MIT.
+Third-party code keeps its own license (MIT, compatible with the GPL): `nam2namb.py` keeps its notice in the file.
+Nothing below is bundled; `setup.sh` fetches it.
 Protocol: [jpfaria/hotone-ampero-2](https://github.com/jpfaria/hotone-ampero-2) (MIT), see also
 [dtnprt/ampero2-com-re](https://github.com/dtnprt/ampero2-com-re) (MIT). `nam2namb.py` is the Python port of TONE3000's
 [nam-binary-loader](https://github.com/tone-3000/nam-binary-loader) converter (MIT, notice kept in the file).
