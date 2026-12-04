@@ -250,6 +250,11 @@ aside{background:linear-gradient(180deg,#16120f,#0e0c0a);border-left-color:#2c26
 </section>
 
 <section id="gravar" hidden>
+  <div id="camwarn" hidden style="border:1px solid var(--rec);background:#2a1614;border-radius:12px;padding:12px 16px;margin-bottom:6px;max-width:1040px">
+    <b style="color:#ff8a80">Você não tem uma câmera cadastrada funcionando.</b>
+    <p class="hint" id="camwhy" style="margin:4px 0 8px"></p>
+    <p class="row" style="margin:0"><button class="pri" data-go="config">Escolher a câmera em Configurações</button><button id="camre">Verificar de novo</button></p>
+  </div>
   <h2 style="margin-top:0">Backing</h2>
   <div class="row"><select id="track" class="grow" aria-label="Backing"></select><button id="listen">Ouvir</button></div>
   <audio id="au" hidden></audio>
@@ -458,7 +463,7 @@ const PAGE={musica:['Criar · passo 1','Música','Busque no YouTube ou cole um l
   aprender:['Aprender','Timbragem na Ampero','Como montar timbres para o palco e para a gravação na Ampero II Stage.'],
   config:['Sistema','Configurações','Webcam, conexão com a pedaleira e padrões do vídeo.']};
 function tab(n){if(!PAGE[n])n='musica';const sec=ALIAS[n]||n;for(const b of document.querySelectorAll('#side button'))b.setAttribute('aria-selected',b.dataset.tab===n);for(const s of document.querySelectorAll('main section'))s.hidden=s.id!==sec;
-  document.body.classList.toggle('stage-on',n==='gravar'||n==='final'||n==='config');if(n==='config')cload();const[k,t,d]=PAGE[n];$('pkick').textContent=k;$('ptitle').textContent=t;$('psub').textContent=d;
+  document.body.classList.toggle('stage-on',n==='gravar'||n==='final'||n==='config');if(n==='config')cload();if(n==='gravar')camcheck();const[k,t,d]=PAGE[n];$('pkick').textContent=k;$('ptitle').textContent=t;$('psub').textContent=d;
   if(sec==='slots')slmode(n);if(n==='aprender')lrender();if(n==='guitarra')gtypes();
   if(n!=='final')mixstop();if(n!=='musica'){$('yt').hidden=true;$('yt').src='about:blank'}if(n==='final')loadWave();if(n==='timbre'){tsong();edload()}else $('tau').pause();history.replaceState(null,'','#'+n);main_scroll()}
 const main_scroll=()=>document.querySelector('main').scrollTo(0,0);
@@ -778,6 +783,15 @@ $('crefresh').onclick=cload;$('ctest').onclick=()=>{go('info');tab('info')};
 $('cvol100').onclick=async()=>{try{await post('volume',{value:1});await cload();say('Volume do PC para a Ampero em 100%. Controle o volume no knob do fone da pedaleira.')}catch(e){say(e.message,1)}};
 $('csave').onclick=async()=>{const b={size:$('csize').value,preset:$('cpreset').value,lufs:+$('clufs').value,gain_backing_db:+$('cback').value};if($('ccam').value)b.camera=$('ccam').value;
   try{CF=await post('settings/save',b);cdraw();$('csaved').textContent='salvo';setTimeout(()=>$('csaved').textContent='',3000)}catch(e){say(e.message,1)}};
+
+/* ===== camera: avisa antes de gravar se a cadastrada nao esta funcionando ===== */
+let CAMOK=null;
+async function camcheck(){try{const c=CF=await post('settings');const cam=c.cameras.find(x=>x.id===c.config.camera);CAMOK=!!cam;
+  $('camwarn').hidden=CAMOK;$('camwhy').textContent=CAMOK?'':c.cameras.length?`A cadastrada (${c.config.camera}) não está conectada. Encontrei: ${c.cameras.map(x=>x.name).join(', ')}.`:'Nenhuma webcam conectada ao computador.';
+  return CAMOK}catch{return CAMOK}}
+$('camre').onclick=camcheck;
+$('rec').addEventListener('click',async e=>{if(S.rec!=='idle'||CAMOK)return;e.stopImmediatePropagation();
+  if(await camcheck())return $('rec').click();tab('gravar');say('Sem câmera funcionando: a gravação não começou. Conecte a webcam ou escolha outra em Configurações.',1)},true);
 </script>
 </body>
 </html>
