@@ -59,3 +59,29 @@ que é a referência comparada com ela mesma.
   próxima sessão; o comando é `guitartone search --take`.
 - **REC LEVEL 1/2 em −12 dB:** a gravação ficou com pico em −28 dB. As métricas ignoram o nível, mas o ruído pesa
   um pouco mais.
+
+## Segunda rodada: NAM escolhido pelo perfil medido (mesma noite)
+
+Os 30 NAM foram medidos por reamp (`guitartone nams`, 469 s, só leitura) com um DI sintético, em Input −6/0/+6 dB.
+Com esses perfis, a análise do mesmo trecho escolheu **NAM 10 (5150III + M77, só amp), Input −6, CAB Super 4x10 A + EQ**.
+A confiança é 0.18: o 2º colocado, Recto Red, ficou perto.
+
+Prova por reamp: o **sinal seco de Daniel** (USB 7 do take 230350, 12 s) foi tocado pela pedaleira através de cada plano,
+num buffer de patch vazio, sem salvar. Delay e reverb ficaram fora: a comparação é só de timbre.
+
+| Plano | Distância espectral (dB) | Distância fechada |
+|---|---|---|
+| Seco (sem nada) | 11.99 | 0% |
+| Plano antigo (NAM 18 Plexi + UK Green 4x12 + EQ) | 8.64 | 33% |
+| Plano novo com gate automático (Smooth Gate no padrão) | 13.16 | pior que seco |
+| **Plano novo sem gate** (NAM 10 + Super 4x10 A + EQ do perfil) | **6.73** | **52%** |
+| Referência vs ela mesma | 1.84 | 100% |
+
+**Conclusões:**
+- **A escolha pelo perfil medido melhorou:** 8.64 → 6.73 dB, ou 33% → 52% do caminho, no mesmo DI e no mesmo caminho de reamp.
+- **O gate no valor de fábrica estragou o resultado:** ele cortou as notas (variação de nível 11 dB, contra 2.4 na
+  referência). Por isso o programa agora **não adiciona o gate sem calibração**: só avisa. Falta o `gate-cal`, que deve
+  achar por reamp o maior limiar que não piora a distância.
+- **Os números do reamp não batem com os da gravação ao vivo.** O plano antigo dá 8.64 dB por reamp e 4.83 dB no take
+  gravado tocando. Provável causa: o nível do DI que entra na chain no reamp. `USB_GAIN` foi calibrado com outro
+  REC LEVEL 7/8, e o NAM é sensível ao nível de entrada. Compare sempre planos pelo **mesmo** caminho.

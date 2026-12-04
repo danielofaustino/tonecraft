@@ -282,7 +282,10 @@ def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False, target="",
     if cp := dynamics.comp_plan(a["gain"], a.get("crest_db", 99), a.get("level_spread_db", 99)):
         add("DYN", cp["model"], cp["knobs"], cp["why"], cp["confidence"], role="COMP")
     if gp := dynamics.gate_plan(a["gain"], a.get("noise")):
-        add("DYN", gp["model"], gp["knobs"], gp["why"], gp["confidence"], role="GATE")
+        if gp["knobs"]: add("DYN", gp["model"], gp["knobs"], gp["why"], gp["confidence"], role="GATE")
+        else:   # medido 2026-12-03: Smooth Gate no padrao piorou a distancia de 6.7 para 13.2 dB (cortou notas)
+            avisos.append(gp["why"].replace("; knob no padrao (sem calibracao: rode `guitartone gate-cal`)", "")
+                          + ": gate recomendado, mas NAO adicionado sem calibracao (no padrao ele cortou as notas no teste)")
     if drive: add("DRV", drive, {}, "pedido por --drive")
     prof = None
     if strategy == "nam" and not nam_slot and ref is not None:
