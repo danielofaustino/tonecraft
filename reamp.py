@@ -115,6 +115,22 @@ class Rig:
             time.sleep(.5)
         self.gt.die(f"a pedaleira nao aceitou {a[0]} (alguem mexendo nela?)")
 
+    @contextmanager
+    def unity_volume(self):
+        """Volume da saida da Ampero no PC em 100% durante o reamp, e de volta ao que era no fim.
+        Medido em 2026-12-03: com o volume em 30% a compensacao por softVolumes nao bastou e o reamp voltou 32 dB baixo."""
+        node = vol = None
+        for o in json.loads(self.gr.run("pw-dump")):
+            i = o.get("info") or {}; p = i.get("props") or {}
+            if "Ampero" in p.get("node.name", "") and p.get("media.class") == "Audio/Sink":
+                node = o["id"]
+                vol = next((q.get("volume", 1.0) * (q.get("channelVolumes") or [1.0])[0] for q in (i.get("params") or {}).get("Props", []) if "channelVolumes" in q), None)
+        if node is None or vol is None or vol > .999:
+            yield; return
+        self.gr.run("wpctl", "set-volume", str(node), "1.0")
+        try: yield
+        finally: self.gr.run("wpctl", "set-volume", str(node), f"{vol ** (1/3):.4f}")       # wpctl usa escala cubica
+
     def sink_gain(self):
         for o in json.loads(self.gr.run("pw-dump")):
             i = o.get("info") or {}; p = i.get("props") or {}
@@ -138,7 +154,7 @@ class Rig:
             lab = self.blank_slot(); time.sleep(.5)
             print(f"usando o buffer do slot vazio {lab} (nada sera salvo); volto para {start}", flush=True)
             self.cmd("scene", 1); self.cmd("input-source", pedal.REAMP_INPUT_SOURCE)
-            yield self
+            with self.unity_volume(): yield self
         finally:
             STOP["now"] = False             # a volta nao pode ser cancelada
             try: self.cmd("input-source", "input")
@@ -157,7 +173,7 @@ class Rig:
         """Toca `mono` (float, 48k) so na USB OUT de reamp (3/4), compensando o volume do PC, e grava os 10 canais (8 da pedaleira + 2)."""
         a, b = pedal.USB_OUT["reamp"]
         ports = self.gr.port_names(self.src)[a:b + 1]
-        g = 1 / max(self.sink_gain(), 1e-3)
+        g = 1 / max(self.sink_gain(), 1e-3)          # 1.0 dentro de unity_volume
         with tempfile.TemporaryDirectory() as td:
             td = Path(td); raw = td / "audio.f32"
             (td / "p.raw").write_bytes(np.repeat((mono * g).astype("<f4")[:, None], 2, 1).tobytes())
@@ -215,6 +231,18 @@ def off(rig, raw):
     return rig.grab(raw, 1.0, 2.0)
 
 
+REC12_AT_CALIBRATION = 20      # REC LEVEL 1/2 (dB) quando USB_GAIN foi medido (2026-11-25); medido de novo em 2026-12-03
+
+
+def rec_offset(gt):
+    """Quanto o REC LEVEL 1/2 atual muda o nivel gravado do reamp. Le a pagina 2 (USB audio) das globais: byte 0, i8 em dB."""
+    try:
+        b = bytes.fromhex(gt.amp("global", 2).strip())
+        return int.from_bytes(b[:1], "little", signed=True) - REC12_AT_CALIBRATION
+    except (SystemExit, ValueError):
+        return 0
+
+
 def measure_cabs(gt, gr, limit=None):
     todo = candidates(gt)[:limit]
     if not todo: gt.die("nenhum CAB/IR para medir")
@@ -224,7 +252,8 @@ def measure_cabs(gt, gr, limit=None):
         rig.power(())
         base = rig.grab(raw, WARM, 2.0)
         lv = 20 * np.log10(np.sqrt((base**2).mean()) + 1e-12)
-        if abs(lv - (-45 + USB_GAIN)) > 6: gt.die(f"o reamp voltou com nivel inesperado ({lv:.0f} dBFS): confira USB, REC LEVEL e volume do PC")
+        want = -45 + USB_GAIN + rec_offset(gt)
+        if abs(lv - want) > 6: gt.die(f"o reamp voltou com nivel inesperado ({lv:.0f} dBFS, esperado {want:.0f}): confira USB, REC LEVEL e volume do PC")
         b = periodic_db(base)
         for i, (c, n, lab) in enumerate(todo):
             if play.poll() is not None: raise RuntimeError("o sinal de medicao acabou antes do fim")
@@ -392,3 +421,36 @@ def search_amp(gt, gr, plan, ref, ref_sr, di, candidates, levels=(.3, .55, .8)):
             best["measured_char"] = [round(float(v), 1) for v in character(full, RATE)]
     return {"best": best, "tried": sorted(tried, key=lambda t: t["total"]), "ref_char": [round(float(v), 1) for v in RC],
             "repeatability": repeatability(ref, ref_sr)}
+
+
+# ---------- comparar NAMs carregados (so leitura: buffer de um slot vazio, nada salvo) ----------
+def synth_di(seconds=6.0, seed=11):
+    """DI sintetico (cordas dedilhadas, notas e dinamica fixas): o mesmo sinal para todos os slots."""
+    rng = np.random.default_rng(seed); x = np.zeros(int(seconds * RATE)); t = 0.0
+    while t < seconds - 1.0:
+        f = rng.choice([82.4, 110, 146.8, 196, 246.9, 329.6]); n = int(.9 * RATE); N = int(RATE / f)
+        buf, y = rng.uniform(-1, 1, N), np.empty(n)
+        for i in range(n):
+            y[i] = buf[i % N]; buf[i % N] = .497 * (buf[i % N] + buf[(i + 1) % N])
+        k = int(t * RATE); x[k:k + n] += y[:len(x) - k] * rng.uniform(.4, 1); t += rng.choice([.3, .45, .6])
+    return (x / np.abs(x).max() * .25).astype("f4")
+
+
+def compare_nams(gt, gr, slots, di=None):
+    """Toca o mesmo DI por cada NAM Slot (so o bloco NAM, Input/Output em 0) e mede nivel, crista, variacao e espectro."""
+    di = synth_di() if di is None else di
+    loop = np.tile(di * 10**(-USB_GAIN / 20), int((WARM + len(slots) * (len(di) / RATE + 1.0) + 20) / (len(di) / RATE)) + 1)
+    out = {}
+    with Rig(gt, gr).session() as rig:
+        with rig.playing(loop) as (raw, play):
+            first = True
+            for s in slots:
+                rig.set_model(0, "NAM", f"NAM Slot {s}")
+                rig.cmd("param", 0, 0, "0"); rig.cmd("param", 0, 1, "0")
+                if first: rig.power((0,))
+                y = rig.grab(raw, WARM if first else .6, len(di) / RATE)
+                first = False
+                lv = float(20 * np.log10(np.sqrt((y**2).mean()) + 1e-12))
+                out[s] = {"level_db": round(lv, 2), "char": [round(float(v), 2) for v in character(y, RATE)], "ltas": ltas(y, RATE)}
+                print(f"{100*len(out)//len(slots):3d}%|#| {len(out)}/{len(slots)} [00:00<00:00, NAM Slot {s}]", file=sys.stderr, flush=True)
+    return out
