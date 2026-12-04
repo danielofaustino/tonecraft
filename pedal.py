@@ -38,7 +38,7 @@ DSP_BUDGET = 1.0
 DSP_COST = {"NAM": .78, "CLONE": .30, "AMP": .15, "PRE AMP": .10, "CAB": .04, "IR": .05, "DRV": .04, "DYN": .03,
             "WAH": .03, "FREQ": .04, "EQ": .02, "MOD": .04, "DLY": .04, "RVB": .05, "VOL": .01,
             "FX SND": .01, "FX RTN": .01, "FX LOOP": .01}
-DSP_SOURCE = {"NAM": ("review do firmware 1.7.0", .6)}
+DSP_SOURCE = {"NAM": ("medido 2026-12-03 na tela da unidade (FW 1.7.0, A2 Lite), igual ao review", .9)}
 DSP_DEFAULT_CONF = .2       # chute
 
 # ---------- IR ----------
