@@ -212,6 +212,48 @@ aside{background:linear-gradient(180deg,#16120f,#0e0c0a);border-left-color:#2c26
 .lanes .lh span:last-child{border-bottom:0}
 .lanes .lh i{width:10px;height:10px;border-radius:3px}
 .lanes canvas{border-radius:0;margin:0!important}
+/* footswitch facetado (cristal) */
+.tbtn{width:46px;height:46px;border:0;border-radius:0;clip-path:polygon(29% 0,71% 0,100% 29%,100% 71%,71% 100%,29% 100%,0 71%,0 29%);
+  background:conic-gradient(from 22.5deg,#f4f6f8,#b9c0c6,#eef1f3,#9aa3ab,#e7ebee,#aab2b9,#f6f8fa,#9ea7ae,#f4f6f8);box-shadow:none;position:relative;color:#2a2f33}
+.tbtn::after{content:"";position:absolute;inset:11px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#f1f1ef,#9ea3a6 70%,#6d7276);box-shadow:inset 0 0 0 1px rgb(0 0 0/.25)}
+.tbtn>*,.tbtn{z-index:0}.tbtn{font-size:0}
+.tbtn.rec::before,.tbtn.listen::before{content:"";position:absolute;inset:0;margin:auto;z-index:1;width:10px;height:10px;border-radius:50%;background:#e5483e;box-shadow:0 0 6px #e5483e}
+.tbtn.listen::before{background:var(--acc);box-shadow:0 0 6px var(--acc);border-radius:2px;width:8px;height:12px;clip-path:polygon(0 0,100% 50%,0 100%)}
+.tbtn.rec.on{background:conic-gradient(from 22.5deg,#ffd2cc,#e5483e,#ffc2ba,#c0392b,#ffd2cc,#d9473b,#ffe0db,#c0392b,#ffd2cc)}
+.tbtn.listen.on{background:conic-gradient(from 22.5deg,#ffe9c7,#f2a541,#fff0d8,#d98a26,#ffe9c7,#e69a35,#fff3e0,#d08624,#ffe9c7)}
+.tlabel{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#a89c8c;margin:0 -4px 0 -8px}
+/* titulos como plaquinha cinza com traco fino */
+main h2{display:flex;align-items:center;gap:12px;border:0;padding:0;color:#f3f1ec}
+main h2::before{content:attr(data-t);display:none}
+main h2{background:none}
+main h2 .plate,main h2{}
+main section h2{font-size:11.5px}
+main section h2{--plate:#4a4a4c}
+main section h2{position:relative}
+main section h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,#5a524a,transparent)}
+main section h2{padding:0}
+main section h2{color:#f3f1ec}
+main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 10px;box-shadow:inset 0 1px 0 rgb(255 255 255/.08)}
+/* painel virtual da pedaleira */
+.unit{position:relative;max-width:760px;border-radius:18px;padding:22px 26px 26px;background:linear-gradient(180deg,#f3f2ee,#dcdbd5);box-shadow:0 18px 40px rgb(0 0 0/.55),inset 0 1px 0 #fff;color:#2b2b2d;margin-bottom:18px}
+.unit .title{display:flex;align-items:baseline;gap:12px;font-size:22px;letter-spacing:.28em;font-weight:300;color:#3a3a3c}
+.unit .title b{font-size:13px;letter-spacing:.2em;font-weight:600;background:#4a4a4c;color:#f3f2ee;border-radius:5px;padding:2px 8px}
+.unit .row1{display:grid;grid-template-columns:90px 1fr;gap:22px;margin-top:14px;align-items:start}
+.unit .screen{background:#0b0b0c;border-radius:10px;min-height:150px;padding:14px 16px;color:#e8e8e6;font:13px/1.5 var(--mono);box-shadow:inset 0 0 0 3px #1c1c1e,inset 0 6px 18px rgb(0 0 0/.7)}
+.unit .screen b{color:#fff;font-size:18px;display:block}
+.unit .screen .dsp{height:6px;background:#2a2a2c;border-radius:3px;margin-top:8px;overflow:hidden}
+.unit .screen .dsp i{display:block;height:100%;background:linear-gradient(90deg,#86c36f,#f2b34c 80%,#e5483e)}
+.unit .lbl{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#4a4a4c;text-align:center;margin-top:4px}
+.unit .kn3{display:flex;justify-content:space-around;margin-top:10px}
+.unit .bigknob{width:54px;height:54px;border-radius:50%;margin:auto;background:radial-gradient(circle at 40% 35%,#4a4a4e,#141415 70%);box-shadow:0 4px 8px rgb(0 0 0/.4),inset 0 0 0 2px #000;position:relative}
+.unit .bigknob::after{content:"";position:absolute;left:50%;top:6px;width:2px;height:14px;background:#d9d9d6;transform:translateX(-50%)}
+.unit .fsrow{display:flex;justify-content:space-between;align-items:flex-end;margin-top:22px;padding-top:16px;border-top:1px solid #c9c8c2}
+.unit .fs{display:grid;justify-items:center;gap:6px;background:none;border:0;padding:0;color:#2b2b2d}
+.unit .fs i{width:48px;height:48px;clip-path:polygon(29% 0,71% 0,100% 29%,100% 71%,71% 100%,29% 100%,0 71%,0 29%);background:conic-gradient(from 22.5deg,#f8f9fa,#bfc6cc,#f1f3f5,#a3abb2,#eceff1,#b0b8be,#f8f9fa,#a6aeb5,#f8f9fa)}
+.unit .fs span{font:300 20px/1 var(--sans)}
+.unit .fs small{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#4a4a4c}
+.unit .fs.on i{box-shadow:none;background:conic-gradient(from 22.5deg,#ffe9c7,#f2a541,#fff0d8,#d98a26,#ffe9c7,#e69a35,#fff3e0,#d08624,#ffe9c7)}
+.unit .plate{display:inline-block;background:#4a4a4c;color:#f3f2ee;border-radius:8px;padding:6px 14px;font-size:11px;letter-spacing:.12em;text-transform:uppercase}
 @media(max-width:900px){body,body.stage-on{display:block}#side{height:auto}}
 </style>
 </head>
@@ -237,7 +279,7 @@ aside{background:linear-gradient(180deg,#16120f,#0e0c0a);border-left-color:#2c26
   <div class="foot"><i id="pdot"></i><span id="pstat">pedaleira: ?</span></div>
 </nav>
 <main>
-<div class="transport"><button class="tbtn rec" id="trec" title="Gravar (vai para o passo Gravar)" aria-label="Gravar">●</button><button class="tbtn listen" id="tlis" title="Ouvir o timbre na pedaleira" aria-label="Ouvir na pedaleira">♪</button>
+<div class="transport"><button class="tbtn rec" id="trec" title="Gravar (vai para o passo Gravar)" aria-label="Gravar">●</button><span class="tlabel">rec</span><button class="tbtn listen" id="tlis" title="Ouvir o timbre na pedaleira" aria-label="Ouvir na pedaleira">♪</button><span class="tlabel">ouvir</span>
   <div class="lcd" aria-live="polite"><div><small>Passo</small><b id="lstep">—</b></div><div><small>Tempo</small><b id="ltime">00:00</b></div><div><small>BPM</small><b id="lbpm">—</b></div><div style="flex:1"><small>Timbre</small><b id="ltone">—</b></div><div><small>Ampero</small><b id="lamp">—</b></div></div></div>
 <header class="pagehead"><div><div class="kick" id="pkick"></div><h1 id="ptitle">Música</h1><p class="hint" id="psub"></p></div></header>
 
@@ -393,6 +435,13 @@ aside{background:linear-gradient(180deg,#16120f,#0e0c0a);border-left-color:#2c26
 </section>
 
 <section id="info" hidden>
+  <div class="unit" id="unit">
+    <div class="title">AMPERO II <b>STAGE</b><span style="flex:1"></span><span class="plate" id="ufw">firmware —</span></div>
+    <div class="row1"><div><div class="bigknob"></div><div class="lbl">Volume</div></div>
+      <div><div class="screen" id="uscreen"><b>—</b>clique em "Ler a Ampero"</div>
+        <div class="kn3"><div><div class="bigknob" style="width:40px;height:40px"></div><div class="lbl" id="uk1">REC 1/2</div></div><div><div class="bigknob" style="width:40px;height:40px"></div><div class="lbl" id="uk2">REC 7/8</div></div><div><div class="bigknob" style="width:40px;height:40px"></div><div class="lbl" id="uk3">PC</div></div></div></div></div>
+    <div class="fsrow" id="ufs"></div>
+  </div>
   <p class="row"><button class="pri" id="iread">Ler a Ampero</button><span class="mut" id="iwhen"></span></p>
   <div class="cards" id="icards"></div>
   <h2>Avisos</h2><ul id="iwarn" class="hint"></ul>
@@ -733,11 +782,14 @@ es.addEventListener('message',()=>{for(const b of['pread','pbackup','iread'])$(b
 function pstat(on){$('pdot').className=on?'on':'';$('pstat').textContent='pedaleira: '+(on?'conectada':'não encontrada')}
 
 /* ===== knobs giratorios (arrastar para cima/baixo, roda do mouse, duplo clique volta ao padrao) ===== */
-function knobSVG(f){const a0=-135,a=a0+270*f,r=17,c=23,pt=d=>[c+r*Math.sin(d*Math.PI/180),c-r*Math.cos(d*Math.PI/180)];const[x0,y0]=pt(a0),[x1,y1]=pt(a);
-  return `<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" fill="#0c0a09"/><path d="M${x0} ${y0} A${r} ${r} 0 1 1 ${pt(135)[0]} ${pt(135)[1]}" stroke="#3a332c" stroke-width="3" fill="none" stroke-linecap="round"/>`+
-    (f>0?`<path d="M${x0} ${y0} A${r} ${r} 0 ${270*f>180?1:0} 1 ${x1} ${y1}" stroke="#f2a541" stroke-width="3" fill="none" stroke-linecap="round"/>`:'')+
-    `<circle cx="23" cy="23" r="13" fill="url(#kg)"/><defs><radialGradient id="kg" cx=".35" cy=".3"><stop offset="0" stop-color="#5a5048"/><stop offset="1" stop-color="#1c1714"/></radialGradient></defs>`+
-    `<line x1="23" y1="23" x2="${23+11*Math.sin(a*Math.PI/180)}" y2="${23-11*Math.cos(a*Math.PI/180)}" stroke="#fbecd2" stroke-width="2.2" stroke-linecap="round"/></svg>`}
+function knobSVG(f){const a0=-135,a=a0+270*f,r=19,c=23,pt=d=>[c+r*Math.sin(d*Math.PI/180),c-r*Math.cos(d*Math.PI/180)];const[x0,y0]=pt(a0),[x1,y1]=pt(a),e=pt(135);
+  return `<svg viewBox="0 0 46 46"><defs><radialGradient id="kb" cx=".5" cy=".5" r=".5"><stop offset=".55" stop-color="#2b2b2d"/><stop offset=".8" stop-color="#151516"/><stop offset="1" stop-color="#050505"/></radialGradient>`+
+    `<radialGradient id="kt" cx=".42" cy=".36" r=".7"><stop offset="0" stop-color="#4a4a4e"/><stop offset=".5" stop-color="#232325"/><stop offset="1" stop-color="#0d0d0e"/></radialGradient></defs>`+
+    `<path d="M${x0} ${y0} A${r} ${r} 0 1 1 ${e[0]} ${e[1]}" stroke="#3a332c" stroke-width="2.4" fill="none" stroke-linecap="round"/>`+
+    (f>0?`<path d="M${x0} ${y0} A${r} ${r} 0 ${270*f>180?1:0} 1 ${x1} ${y1}" stroke="#f2a541" stroke-width="2.4" fill="none" stroke-linecap="round"/>`:'')+
+    `<circle cx="23" cy="23" r="15.5" fill="url(#kb)"/><circle cx="23" cy="23" r="12" fill="url(#kt)" stroke="#000" stroke-width=".6"/>`+
+    `<ellipse cx="19" cy="17" rx="6" ry="3" fill="#fff" opacity=".07" transform="rotate(-30 19 17)"/>`+
+    `<line x1="${23+3*Math.sin(a*Math.PI/180)}" y1="${23-3*Math.cos(a*Math.PI/180)}" x2="${23+11.5*Math.sin(a*Math.PI/180)}" y2="${23-11.5*Math.cos(a*Math.PI/180)}" stroke="#f4f4f2" stroke-width="1.8" stroke-linecap="round"/></svg>`}
 function knobify(root){for(const inp of root.querySelectorAll('.kn input[type=range]')){if(inp._knob)continue;const k=el('div',{className:'knob',tabIndex:0,role:'slider'});inp._knob=k;inp.before(k);
   const lo=+inp.min,hi=+inp.max,st=+inp.step||1,def=+inp.value;const paint=()=>{const f=(inp.value-lo)/(hi-lo||1);k.innerHTML=knobSVG(Math.max(0,Math.min(1,f)));k.setAttribute('aria-valuenow',inp.value)};
   const set=v=>{v=Math.max(lo,Math.min(hi,Math.round(v/st)*st));if(+inp.value===v)return;inp.value=v;paint();inp.dispatchEvent(new Event('input',{bubbles:true}))};
@@ -792,6 +844,18 @@ async function camcheck(){try{const c=CF=await post('settings');const cam=c.came
 $('camre').onclick=camcheck;
 $('rec').addEventListener('click',async e=>{if(S.rec!=='idle'||CAMOK)return;e.stopImmediatePropagation();
   if(await camcheck())return $('rec').click();tab('gravar');say('Sem câmera funcionando: a gravação não começou. Conecte a webcam ou escolha outra em Configurações.',1)},true);
+
+/* ===== titulos em plaquinha (como os rotulos da pedaleira) ===== */
+for(const h of document.querySelectorAll('main section h2')){const t=h.textContent;h.textContent='';h.append(el('span',{className:'p',textContent:t}))}
+/* ===== painel virtual da Ampero ===== */
+function unitdraw(I){const c=I?.counts||{},r=I?.rec_levels||{};$('ufw').textContent='firmware '+(I?.firmware||'—');
+  const nam=c.nams?c.nams[0]:null;$('uscreen').replaceChildren(el('b',{textContent:I?.current||'—'}),
+    el('div',{textContent:I?.firmware?`NAM ${c.nams[0]}/${c.nams[1]} · IR ${c.irs[0]}/${c.irs[1]} · Clone ${c.clones[0]}/${c.clones[1]}`:(I?.error||'').replace(/^erro: /,'')}),
+    el('div',{textContent:'DSP com 1 NAM: 78% (medido)'}),el('div',{className:'dsp'},el('i',{style:'width:78%'})));
+  $('uk1').textContent=`REC 1/2 ${r['1/2']??'—'} dB`;$('uk2').textContent=`REC 7/8 ${r['7/8']??'—'} dB`;$('uk3').textContent='PC '+(CF?.pedal?.pc_volume!=null?Math.round(CF.pedal.pc_volume*100)+'%':'—')}
+$('ufs').replaceChildren(...[1,2,3,4,5].map(n=>el('div',{className:'fs'+(n===1?' on':''),title:`Cena ${n}`},el('i'),el('span',{textContent:n}),el('small',{textContent:'cena '+n}))),
+  el('div',{className:'fs',title:'Banco anterior'},el('i'),el('span',{textContent:'6▾'}),el('small',{textContent:'bank'})),el('div',{className:'fs',title:'Próximo banco'},el('i'),el('span',{textContent:'▴7'}),el('small',{textContent:'bank'})));
+{const id0=idraw;idraw=function(I){id0(I);unitdraw(I)}}unitdraw(null);
 </script>
 </body>
 </html>
