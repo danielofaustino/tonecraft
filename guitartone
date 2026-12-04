@@ -218,18 +218,27 @@ def nam_block(a, rec, nam_slot=None, nam_names=None, prefer=""):
     so da para ESCOLHER uma captura existente da familia certa e corrigir em volta (IR/EQ/efeitos)."""
     inp = float(np.clip(round(rec["gain_delta"] / 1.5, 1), -20, 20)) if rec["gain_delta"] else 0.0
     knobs = [{"index": 0, "name": "Input", "value": inp}, {"index": 1, "name": "Output", "value": 0.0}]
+
+    def level(b):         # calibracao de entrada e volume pelo proprio .nam, quando o modelo e conhecido
+        v, why, _ = pedal.nam_input(b["based_on"], inp)
+        out = pedal.nam_output_from_meta(b["based_on"])
+        b["knobs"][0]["value"] = v
+        if out is not None: b["knobs"][1]["value"] = out
+        if why: b["why"] += f"; Input pela calibracao: {why}"
+        if out: b["why"] += f"; Output {out:+g} dB pelo loudness do .nam"
+        return b
     fams = pedal.NAM_FAMILIES[a["gain"]]
     todo = {"import": pedal.NAM_IMPORT, "procure": pedal.tone3000_queries(a["gain"], prefer)}
     if nam_slot:
         name = (nam_names or {}).get(nam_slot, "?")
-        return {"category": "NAM", "model": f"NAM Slot {nam_slot}", "based_on": name, "knobs": knobs,
-                "why": f"pedido por --nam-slot ({name})", "confidence": None}, None
+        return level({"category": "NAM", "model": f"NAM Slot {nam_slot}", "based_on": name, "knobs": knobs,
+                "why": f"pedido por --nam-slot ({name})", "confidence": None}), None
     hits = pedal.nam_matches(nam_names or {}, a["gain"], prefer)
     if hits:
         h = hits[0]
         c = round(a["confidence"]["gain"] * (.8 if h["family"] == fams[0] or h["family"] == prefer else .6), 2)
-        return {"category": "NAM", "model": f"NAM Slot {h['slot']}", "based_on": h["name"], "knobs": knobs,
-                "why": f"NAM carregado da familia {h['family']} (ganho '{a['gain']}')", "confidence": c}, None
+        return level({"category": "NAM", "model": f"NAM Slot {h['slot']}", "based_on": h["name"], "knobs": knobs,
+                "why": f"NAM carregado da familia {h['family']} (ganho '{a['gain']}')", "confidence": c}), None
     free = next((i for i in range(1, pedal.NAM_SLOTS + 1) if i not in (nam_names or {})), 1)
     why = ("pedaleira nao respondeu: nao sei quais NAM estao carregados" if nam_names is None
            else f"nenhum NAM carregado parece {', '.join(fams)}")
@@ -246,12 +255,25 @@ def nam_profile_pick(nam_names, ref):
     if nam_names is not None and {k: v for k, v in nam_names.items() if k in names} != names: return None    # mudou algo: medir de novo
     profiles = {int(k): {float(g): v for g, v in by.items()} for k, by in prof["profiles"].items() if int(k) in names}
     if not profiles: return None
+    calib = {}
+    for k in profiles:
+        v, why, c = pedal.nam_input(names[k])
+        if why:
+            near = min(profiles[k], key=lambda g: abs(g - v))
+            profiles[k] = {near: profiles[k][near]}; calib[k] = (v, why, c)
+    lvl0 = {k: by[min(by, key=abs)]["level_db"] for k, by in profiles.items()}
     cabs = json.loads(reamp.CABS.read_text())["cabs"]
     ranked = reamp.rank_nams(np.array(ref["ltas"]), np.array(ref["char"]), profiles, lambda s: pedal.nam_full_rig(names[s]), cabs)
     best = ranked[0]
     second = next((c for c in ranked if c["slot"] != best["slot"]), best)
     margin = second["total"] - best["total"]
-    return {"best": best, "name": names[best["slot"]], "second": second["slot"], "second_total": second["total"],
+    k, g = best["slot"], best["gain"]
+    if k in calib: best = {**best, "gain": calib[k][0], "calibrated": calib[k][1]}
+    # Output: o NAM escolhido toca no volume mediano dos 30 (medido), nao 20 dB acima ou abaixo
+    med = sorted(lvl0.values())[len(lvl0) // 2]
+    level = profiles[k][g]["level_db"] + (best["gain"] - g if k in calib else 0)
+    best["output"] = round(float(np.clip(med - level, -pedal.OUTPUT_TRIM_MAX, pedal.OUTPUT_TRIM_MAX)), 1)
+    return {"best": best, "name": names[k], "second": second["slot"], "second_total": second["total"],
             "confidence": round(float(np.clip(margin / 1.5, 0, 1) * .7), 2)}
 
 
@@ -294,8 +316,10 @@ def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False, target="",
     if prof:
         c = prof["best"]
         blocks.append({"category": "NAM", "model": f"NAM Slot {c['slot']}", "based_on": prof["name"],
-                       "knobs": [{"index": 0, "name": "Input", "value": c["gain"]}, {"index": 1, "name": "Output", "value": 0.0}],
+                       "knobs": [{"index": 0, "name": "Input", "value": c["gain"]}, {"index": 1, "name": "Output", "value": c.get("output", 0.0)}],
                        "why": f"perfil medido mais parecido com a gravacao (nota {c['total']}; 2o: slot {prof['second']} {prof['second_total']})"
+                              + (f"; Input pela calibracao: {c['calibrated']}" if c.get("calibrated") else "")
+                              + (f"; Output {c['output']:+g} dB para tocar no volume dos outros NAM" if c.get("output") else "")
                               + ("; so amp preferido: caixa/IR sob medida corrige o resto" if c.get("preferred_amp_only") else ""),
                        "confidence": prof["confidence"]})
         if not c["full_rig"] and not cab:

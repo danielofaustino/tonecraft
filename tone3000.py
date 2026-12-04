@@ -80,7 +80,7 @@ def api(client_id, path, **params):
 
 
 # ---------- OAuth (PKCE, loopback) ----------
-def authorize_url(client_id, redirect, kind=None):
+def authorize_url(client_id, redirect, kind=None, calibrated=False):
     """kind: None = so entrar; 'nam' ou 'ir' = fluxo Select ja filtrado para o que a Ampero carrega."""
     if not re.fullmatch(r"t3k_pub_[A-Za-z0-9_-]{8,}", client_id or ""): raise T3KError("chave publica do TONE3000 invalida (t3k_pub_...)")
     verifier = secrets.token_urlsafe(64)
@@ -95,6 +95,7 @@ def authorize_url(client_id, redirect, kind=None):
         gears, fmt = GEARS[kind]
         q.update(prompt="select_tone", gears=gears, format=fmt, preview="true")
         if kind == "nam": q["architecture"] = "2"      # a Ampero (firmware 1.7.0) so carrega A2
+        if kind == "nam" and calibrated: q["calibrated"] = "true"     # so capturas com nivel de gravacao (calibracao de entrada)
     return f"{BASE}/oauth/authorize?" + urllib.parse.urlencode(q)
 
 

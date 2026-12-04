@@ -56,6 +56,26 @@ Their audio files are **not** something we copy out or ship:
 - they are third-party, licensed content. Same rule as `nams_irs/`: keep any York Audio files you buy or download from
   York Audio locally (git-ignored), never in the repository or a release.
 
+## From the Ampero II Stage manual (technical specifications, p. 90-91)
+
+- DSP 24-bit / 44.1 kHz; USB Audio 2.0, 44.1-192 kHz switching.
+- **User IRs: 24-bit / 44.1 kHz mono WAV, 1024 and 2048 points, up to 50.** The "Resolution" knob (0/1) on User IR
+  blocks most likely selects 1024 or 2048 (not verified). This settles the IR limits: `irgen` and `ir-convert` produce
+  2048 points at 44.1 kHz / 24-bit.
+- Input impedance: E.GT 1 MΩ, A.GT 4.7 MΩ, LINE 10 kΩ; XLR 5 kΩ; FX return 100 kΩ.
+- **Maximum input level (dBu) is not published for the Stage.** The Ampero II Stomp lists +14.5 dBu max, which ToneCraft
+  uses provisionally as the input full scale for NAM input calibration (`pedal.INPUT_FULLSCALE_DBU`). Measure it and
+  write `"input_fullscale_dbu"` in `pedal.json`.
+
+## NAM level and input calibration (ToneCraft)
+
+- **Output:** every NAM block gets an Output trim so all captures play at the same volume (median of the 30 measured
+  reamp levels in `nams.json`; without measurements, the `loudness` stored in the `.nam`, aiming at -18 dB). Limited to ±12 dB.
+  The loudness of the 30 loaded captures spans -10.6 to -29.9 dB, almost 20 dB.
+- **Input:** a calibrated capture stores the level its amp was recorded at (`input_level_dbu`). NAM Input =
+  Ampero input full scale (dBu) − capture level, so your guitar hits the captured amp the way the original did.
+  Uncalibrated captures keep the Input chosen by the measured profile.
+
 ## Patches
 
 | Fact | Source |

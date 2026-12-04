@@ -157,6 +157,58 @@ def nam_full_rig(name):
     return None if not e else e.get("gear_type") == "amp_cab"
 
 
+# ---------- nivel e calibracao dos NAM ----------
+# Nivel de entrada (dBu) que chega a 0 dBFS no conversor da Ampero. O manual da Stage nao publica; o da Ampero II Stomp
+# (mesma familia) diz max. +14,5 dBu. Valor provisorio ate medir: pedal.json "input_fullscale_dbu".
+INPUT_FULLSCALE_DBU = 14.5
+INPUT_FULLSCALE_SOURCE = ("spec da Ampero II Stomp (a Stage nao publica)", .4)
+OUTPUT_TRIM_MAX = 12.0      # dB: nivelar nunca empurra mais que isto
+
+
+def input_fullscale():
+    v = local().get("input_fullscale_dbu")
+    return (float(v), "medido nesta unidade (pedal.json)", .85) if v is not None else (INPUT_FULLSCALE_DBU, *INPUT_FULLSCALE_SOURCE)
+
+
+def nam_meta(name):
+    """Metadados do .nam de origem de um NAM carregado (loudness, input/output_level_dbu), pelo indice nam_library."""
+    lib = local().get("nam_library", {})
+    e = lib.get(name) or lib.get(name.strip())
+    if not e:
+        same = [v for v in lib.values() if v.get("slot_name") == name.strip()]
+        if len(same) != 1: return {}          # nome cortado igual em varias capturas (ex. 5 JCM800): nao da para saber qual
+        e = same[0]
+    if not e.get("file"): return {}
+    try:
+        m = json.loads(Path(e["file"]).read_text()).get("metadata") or {}
+    except (OSError, ValueError):
+        return {}
+    return {k: m.get(k) for k in ("loudness", "input_level_dbu", "output_level_dbu", "gear_type")}
+
+
+def nam_input(name, fallback=0.0):
+    """Input do bloco NAM. Captura calibrada: casa o seu nivel com o nivel em que o amp foi gravado
+    (Input = escala cheia da Ampero - nivel da captura, em dB). Sem calibracao: fallback. Devolve (dB, motivo, confianca)."""
+    dbu = nam_meta(name).get("input_level_dbu")
+    if dbu is None: return fallback, None, None
+    fs, src, conf = input_fullscale()
+    v = round(max(-20.0, min(20.0, fs - float(dbu))), 1)
+    return v, f"captura calibrada a {dbu:g} dBu; entrada da Ampero ~{fs:g} dBu ({src})", conf
+
+
+def nam_output_trims(levels):
+    """levels: {slot: nivel medido (dBFS)} -> {slot: Output em dB} para todos tocarem no mesmo volume (mediana)."""
+    if not levels: return {}
+    v = sorted(levels.values()); med = v[len(v) // 2]
+    return {k: round(max(-OUTPUT_TRIM_MAX, min(OUTPUT_TRIM_MAX, med - x)), 1) for k, x in levels.items()}
+
+
+def nam_output_from_meta(name, target=-18.0):
+    """Sem medicao: usa o loudness gravado no .nam (o mesmo numero que plugins NAM usam para nivelar)."""
+    l = nam_meta(name).get("loudness")
+    return None if l is None else round(max(-OUTPUT_TRIM_MAX, min(OUTPUT_TRIM_MAX, target - float(l))), 1)
+
+
 def tone3000_queries(gain_class, based_on=""):
     q = [based_on] if based_on else []
     return [{"family": f, "url": "https://www.tone3000.com/search?query=" + f.replace(" ", "+")} for f in (*q, *NAM_FAMILIES[gain_class])]

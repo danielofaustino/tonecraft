@@ -936,7 +936,7 @@ function recsdraw(){if(!SL?.nams){$('recs').replaceChildren();return}const have=
 let T3={tab:'favorited'};
 const GEARL={amp:'Amp','amp-cab':'Amp + Cab',cab:'Caixa',pedal:'Pedal',outboard:'Outboard',space:'Ambiente',experimental:'Experimental'};
 async function t3load(){try{T3.st=await post('t3k/status')}catch(e){T3.st={error:e.message}}t3draw();if(T3.st.connected)t3list(T3.tab)}
-function t3open(kind){post('t3k/start',{kind}).then(r=>{const w=window.open(r.url,'t3k','width=560,height=820');if(!w)location.href=r.url}).catch(e=>say(e.message,1))}
+function t3open(kind){post('t3k/start',{kind,calibrated:kind==='nam'&&localStorage.t3cal!=='0'}).then(r=>{const w=window.open(r.url,'t3k','width=560,height=820');if(!w)location.href=r.url}).catch(e=>say(e.message,1))}
 function t3draw(){const st=T3.st||{},mode=location.hash==='#ir'?'ir':'nam',box=$('t3k');box.replaceChildren();
   if(!st.configured){box.append(el('div',{className:'splash'},el('p',{style:'margin-top:0',textContent:'Baixe NAM e IR do TONE3000 direto aqui: escolha no catálogo, o ToneCraft baixa só o que a Ampero carrega (NAM A2 e IR) e você envia para um slot vazio.'}),
     el('p',{className:'hint',textContent:'Falta uma coisa: a chave pública do TONE3000 (grátis). Crie em tone3000.com → Settings → API Keys e cole em Configurações.'}),el('button',{className:'pri',textContent:'Abrir Configurações',onclick:()=>tab('config')})));return}
@@ -944,6 +944,7 @@ function t3draw(){const st=T3.st||{},mode=location.hash==='#ir'?'ir':'nam',box=$
     ...(st.error?[el('p',{className:'hint',style:'color:var(--warn)',textContent:st.error})]:[]),el('button',{className:'pri',textContent:'Continuar',onclick:()=>t3open(mode)})));return}
   const tabs=[['favorited','Favoritos'],['downloaded','Baixados'],['created','Criados'],['trending','Em alta'],['latest','Recentes']];
   box.append(el('div',{className:'who'},...(st.avatar?[el('img',{src:st.avatar,alt:''})]:[]),el('b',{textContent:'@'+st.user}),el('span',{style:'flex:1'}),
+      ...(mode==='nam'?[el('label',{className:'chk',title:'Capturas calibradas trazem o nível em que o amp foi gravado: o ToneCraft ajusta o Input para o drive sair igual ao original.'},el('input',{type:'checkbox',checked:localStorage.t3cal!=='0',onchange(e){localStorage.t3cal=e.target.checked?'1':'0'}}),' só calibradas')]:[]),
       el('button',{className:'pri',textContent:mode==='ir'?'Procurar IR no TONE3000':'Procurar NAM no TONE3000',onclick:()=>t3open(mode)}),el('button',{textContent:'Desconectar',onclick:async()=>{await post('t3k/disconnect');t3load()}})),
     el('div',{className:'tabs'},...tabs.map(([k,l])=>el('button',{className:T3.tab===k?'on':'',textContent:l,onclick:()=>{T3.tab=k;t3draw();t3list(k)}}))),el('div',{className:'tgrid',id:'tgrid',textContent:'Carregando…'}),
     el('p',{className:'t3kbrand',textContent:'Tons do TONE3000 · tone3000.com · créditos aos criadores de cada captura'}))}

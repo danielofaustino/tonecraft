@@ -605,7 +605,7 @@ def api(path, b):
             if path == "t3k/status": return T.status(cid)
             if path == "t3k/start":
                 k = b.get("kind") if b.get("kind") in ("nam", "ir") else None
-                return {"url": T.authorize_url(cid, f"http://127.0.0.1:{PORT}/t3k/callback", k)}
+                return {"url": T.authorize_url(cid, f"http://127.0.0.1:{PORT}/t3k/callback", k, b.get("calibrated") is True)}
             if path == "t3k/list": return {"tones": T.listing(cid, b.get("which"), b.get("gear") if b.get("gear") in ("amp", "amp-cab", "cab") else None)}
             if path == "t3k/download":
                 r = T.download(cid, int(num(b.get("tone_id"), 1, 10**12, "tom")), LIBDIR / "tone3000")

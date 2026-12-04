@@ -193,5 +193,33 @@ mix = {1: {0.0: {"ltas": list(ref_l), "char": list(ref_c)}}, 2: {0.0: {"ltas": l
 rk = R.rank_nams(ref_l, ref_c, mix, lambda s_: s_ == 1, cabs)
 check(rk[0]["slot"] == 2 and rk[0].get("preferred_amp_only"), "empate: prefere NAM so de amp (IR corrige o resto)")
 
+# ---------- nivel e calibracao dos NAM (2026-12-04) ----------
+import json as _j
+with tempfile.TemporaryDirectory() as td:
+    def nam(path, loud, dbu):
+        Path(path).write_text(_j.dumps({"architecture": "SlimmableContainer", "metadata": {"loudness": loud, "input_level_dbu": dbu}}))
+        return str(path)
+    lib = {"Plexi Hot": {"file": nam(f"{td}/a.nam", -10.6, 12.2), "slot_name": "PX45 Hot High In"},
+           "Two Rock":  {"file": nam(f"{td}/b.nam", -29.9, None), "slot_name": "Two Rock Studio"},
+           "JCM a":     {"file": nam(f"{td}/c.nam", -15.4, None), "slot_name": "JCM800 2203_4x12"},
+           "JCM b":     {"file": nam(f"{td}/d.nam", -21.4, None), "slot_name": "JCM800 2203_4x12"}}
+    old = pedal.local
+    pedal.local = lambda: {"nam_library": lib}
+    v, why, c = pedal.nam_input("PX45 Hot High In")
+    check(abs(v - (14.5 - 12.2)) < .05 and why and c < .5, f"calibrada: Input {v:+g} dB = escala da Ampero (14,5 dBu, provisoria) - 12,2 dBu da captura")
+    check(pedal.nam_input("Two Rock Studio", -3)[0] == -3, "sem calibracao: Input fica o do perfil")
+    pedal.local = lambda: {"nam_library": lib, "input_fullscale_dbu": 18.0}
+    check(pedal.nam_input("PX45 Hot High In")[0] == 5.8 and pedal.input_fullscale()[2] > .8, "valor medido em pedal.json substitui o provisorio")
+    o1, o2 = pedal.nam_output_from_meta("PX45 Hot High In"), pedal.nam_output_from_meta("Two Rock Studio")
+    check(o1 == -7.4 and o2 == 11.9, f"Output pelo loudness: {o1:+g} dB (alto) e {o2:+g} dB (baixo) para -18")
+    check(pedal.nam_meta("JCM800 2203_4x12") == {}, "nome cortado igual em 2 capturas: nao chuta qual e")
+    pedal.local = old
+tr = pedal.nam_output_trims({1: -40.0, 2: -36.0, 3: -58.0, 4: -42.0})
+check(tr[1] == 0.0 and tr[2] == -4.0 and tr[3] == 12.0 and tr[4] == 2.0, f"nivelamento pela mediana medida, limitado a 12 dB: {tr}")
+import urllib.parse as _u
+import tone3000 as _T
+qc = dict(_u.parse_qsl(_u.urlparse(_T.authorize_url("t3k_pub_exemplo0123456789", "http://127.0.0.1:1/c", "nam", True)).query))
+check(qc.get("calibrated") == "true", "TONE3000: filtro so calibradas no catalogo de NAM")
+
 print(f"\n{'TUDO OK' if not FAIL else f'{len(FAIL)} FALHA(S)'}")
 sys.exit(1 if FAIL else 0)
