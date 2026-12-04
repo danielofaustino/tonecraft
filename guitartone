@@ -26,6 +26,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))      # pedal, irgen, reamp, guitars (tambem quando carregado pelos testes)
 import pedal
+try:
+    from lzokay import LzokayError as LzoError       # resposta truncada/misturada de outro comando
+except ImportError:
+    LzoError = ValueError
 TONES, BACKUPS = ROOT / "tones", ROOT / "backups"
 SR = 44100
 DELAY_DOMINANCE = 1.7   # falsos medidos ate 1.67; ecos reais 1.70-3.4 (tests/validate_estimator.py)
@@ -365,7 +369,7 @@ def firmware():
             with RawAmpero() as d:
                 v = patch.firmware_version(patch.decode_reply(d.request_dump(protocol.msg_query_inventory("firmware"))))
             if re.fullmatch(r"V\d+(\.\d+)+", v): return v
-        except (TimeoutError, ValueError, IndexError):
+        except (TimeoutError, ValueError, IndexError, LzoError):
             pass
         time.sleep(.5)
     die("a pedaleira nao informou o firmware (esta ligada? alguem mexendo nela?); tente de novo")
@@ -388,7 +392,7 @@ def read_patch(label, tries=4):
                 raw = patch.decode_reply(d.request_dump(protocol.msg_get_patch(want)))
             if len(raw) == IMAGE_SIZE and patch.parse_header(raw).index == want:
                 return raw
-        except (TimeoutError, ValueError, RuntimeError):
+        except (TimeoutError, ValueError, RuntimeError, LzoError):
             pass
         time.sleep(0.6)
     die(f"leitura de {label} nao validou em {tries} tentativas")

@@ -33,6 +33,12 @@ Confidence key: **measured** (on this unit, in this repo) · **vendor** (Hotone 
 
 ## Factory IRs (York Audio)
 
+**Measured 2026-12-03:** on this unit the York Audio IRs are **User IRs 1-5** ("YA VLUX 210 P10R", "YA PRNC 110 OX 5",
+"YA MRSH 412 M20", "YA MRSH 412 M25"), not the factory list. User IRs 6-29 hold "PJ mesa recti" IRs; 30 was empty and now
+holds our test IR "V30 412 Fat" (uploaded over USB from Linux, verified). Sound Clone 5 holds "CORY WONG" (same).
+USB audio: 8x8, PipeWire default 48 kHz (44.1-192 kHz supported), S32.
+
+
 The pedal ships with cabinet IRs, some made by **York Audio** (per the owner; the `ampero2` catalog names them only by
 speaker/cab, e.g. "V30 4x12", "G12M-C 2x12 Open", "Blue 1x12 Close"). They are already usable as `IR` blocks:
 `guitartone cabs` measures their magnitude response by reamp (into the local `cabs.json`), so `match` and `search`

@@ -108,7 +108,7 @@ class Rig:
         """Repete em caso de resposta atrasada/misturada. O CLI recusa editar fora da cena 1 (travaria o firmware): volta a cena 1 e tenta."""
         for i in range(4):
             try: return self.gt.amp(*a)
-            except (TimeoutError, ValueError, IndexError): pass
+            except (TimeoutError, ValueError, IndexError, self.gt.LzoError): pass
             except SystemExit as e:
                 if "codigo 4" not in str(e): raise
                 self.gt.amp("scene", 1)
