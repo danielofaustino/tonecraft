@@ -20,6 +20,22 @@ guitarrista para facilitar a vida de quem usa a Ampero II Stage na saga dos timb
 - **Guitarras:** escolha o tipo da sua guitarra pelos desenhos; o ToneCraft usa os captadores para sugerir a posição.
 - **Aprender:** lições curtas de timbragem na Ampero para palco e gravação, com números medidos em uma unidade real.
 
+## Telas
+
+![Tour pelo ToneCraft](docs/img/tour.gif)
+
+| Timbre: plano e pedalboard | NAM Manager com recomendações |
+|---|---|
+| ![Timbre](docs/img/timbre.png) | ![NAM Manager](docs/img/nam.png) |
+| **Patches** (os 300, com os blocos de cada um) | **Ampero II Stage** (painel virtual, DSP medido) |
+| ![Patches](docs/img/patches.png) | ![Ampero II Stage](docs/img/info.png) |
+| **Guitarras** (escolha pelo desenho) | **Aprender** (timbragem para palco e gravação) |
+| ![Guitarras](docs/img/guitarra.png) | ![Aprender](docs/img/aprender.png) |
+
+Knobs que giram arrastando (duplo clique volta ao padrão) e a escolha do tipo de guitarra:
+
+![Knobs](docs/img/knob.gif) ![Tipos de guitarra](docs/img/gtype.gif)
+
 ## Instalar (Ubuntu 24.04 ou mais novo)
 
     sudo apt install ffmpeg pipewire-bin alsa-utils nodejs cmake g++ google-chrome-stable   # ou chromium
