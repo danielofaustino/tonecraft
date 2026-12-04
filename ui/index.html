@@ -107,7 +107,7 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
 <main>
 <header><h1>guitarreel</h1><nav role="tablist">
 <button role="tab" data-tab="musica" aria-selected="true">Música</button><button role="tab" data-tab="gravar">Gravar</button>
-<button role="tab" data-tab="final">Finalizar</button><button role="tab" data-tab="guitarra">Guitarra</button><button role="tab" data-tab="timbre">Timbre</button></nav></header>
+<button role="tab" data-tab="final">Finalizar</button><button role="tab" data-tab="guitarra">Guitarra</button><button role="tab" data-tab="timbre">Timbre</button><button role="tab" data-tab="slots">NAM / IR</button></nav></header>
 
 <section id="musica">
   <form class="row" id="sform"><input class="grow" type="text" id="q" placeholder="Busque no YouTube ou cole um link" autocomplete="off" aria-label="Busca no YouTube"><button class="pri">Buscar</button></form>
@@ -223,6 +223,22 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <p class="hint">Só grava em slot vazio (confere o conteúdo, não o nome), faz backup antes e lê de volta.</p>
   <p class="row" id="over" hidden><span><b id="odest"></b> já tem um patch. Sobrescrever apaga o que está lá (o backup já foi salvo em backups/).</span><button id="oyes">Sobrescrever</button><button id="ono">Escolher outro</button></p>
   <pre id="tlog" hidden></pre>
+</section>
+
+<section id="slots" hidden>
+  <p class="hint" style="margin-top:0">Modelos NAM, Sound Clone e IRs <b>dentro da Ampero</b>. Envia arquivos de <code>nams_irs/</code> só para slots <b>vazios</b>: antes salva a lista em <code>backups/</code>, depois lê de novo e confere que só aquele slot mudou. NAM: só A2 (vira o modelo Lite, como no editor da Hotone). IR: qualquer wav, convertido para 44.1 kHz / 2048 amostras / 24 bit.</p>
+  <p class="row"><button class="pri" id="slread">Ler a pedaleira</button><span id="slfw" class="mut"></span></p>
+  <h2>Enviar</h2>
+  <div class="form">
+    <label for="slkind">Tipo</label><select id="slkind"><option value="nams">NAM (.nam A2)</option><option value="irs">IR de caixa (.wav)</option><option value="clones">Sound Clone (.clo)</option></select><span></span>
+    <label for="slfile">Arquivo</label><select id="slfile"></select><span id="slinfo" class="mut"></span>
+    <label for="slslot">Slot vazio</label><select id="slslot"></select><span></span>
+    <label for="slname">Nome (até 16)</label><input type="text" id="slname" maxlength="16"><span></span>
+  </div>
+  <p class="row"><button class="pri" id="slsend">Enviar para a Ampero</button><span id="slres" class="mut"></span></p>
+  <h2>NAM</h2><div id="sl-nams" style="overflow-x:auto"></div>
+  <h2>User IR</h2><div id="sl-irs" style="overflow-x:auto"></div>
+  <h2>Sound Clone</h2><div id="sl-clones" style="overflow-x:auto"></div>
 </section>
 </main>
 
@@ -426,6 +442,36 @@ $('write').onclick=()=>{$('cdest').textContent=$('dest').value||'?';$('confirm')
 
 async function hw(){try{const h=await post('hardware');for(const k in h.cam){const r=$('c_'+k);if(r){r.value=h.cam[k];r.nextElementSibling.textContent=h.cam[k]}}if(h.volume!=null){$('vol').value=h.volume;lab('vol')}}catch{}}
 look();cam();refresh().catch(e=>say(e.message,1));hw();if(['musica','gravar','final','guitarra','timbre'].includes(location.hash.slice(1)))tab(location.hash.slice(1));
+
+/* NAM / IR / Sound Clone */
+let SL=null, SF=null;
+const SLN={nams:'NAM Slot',irs:'User IR',clones:'Sound Clone'}, GAIN={clean:'limpo',crunch:'crunch',drive:'drive'};
+function sltable(k){const d=SL?.[k]||{},n=SL?.sizes?.[k]||0,used=Object.keys(d).length;
+  const head=k==='nams'?['Slot','Nome','Família','Ganho','Caixa']:k==='irs'?['Slot','Nome','Fornecedor']:['Slot','Nome'];
+  const rows=Object.entries(d).sort((a,b)=>a[0]-b[0]).map(([i,v])=>el('tr',{},el('td',{textContent:i}),el('td',{textContent:v.name}),
+    ...(k==='nams'?[el('td',{textContent:v.family||'?'}),el('td',{textContent:GAIN[v.gain]||'?'}),el('td',{textContent:v.full_rig===true?'já tem (sem CAB/IR)':v.full_rig===false?'só amp (põe CAB/IR)':'?'})]
+      :k==='irs'?[el('td',{className:'mut',textContent:v.vendor||''})]:[])));
+  $('sl-'+k).replaceChildren(el('p',{className:'hint',textContent:`${used} de ${n} ocupados`}),el('table',{},el('tr',{},...head.map(h=>el('th',{textContent:h}))),...rows))}
+function slfill(){const k=$('slkind').value,fs=(SF?.[k]||[]);
+  $('slfile').replaceChildren(...fs.map(f=>el('option',{value:f.file,disabled:k==='nams'&&!f.a2,textContent:f.file+(k==='nams'&&!f.a2?'  (A1: não carrega)':'')})));
+  const free=[];for(let i=1;i<=(SL?.sizes?.[k]||0);i++)if(!SL[k][i])free.push(i);
+  $('slslot').replaceChildren(...(SL?free.reverse().map(i=>el('option',{value:i,textContent:`${SLN[k]} ${i}`})):[el('option',{value:'',textContent:'leia a pedaleira primeiro'})]));slpick()}
+function slpick(){const k=$('slkind').value,f=(SF?.[k]||[]).find(x=>x.file===$('slfile').value);$('slname').value=f?.name||'';
+  $('slinfo').textContent=f&&k==='nams'?`${f.gear||'?'}; ${f.full_rig?'amp+caixa':'só amp'}`:''}
+async function slload(){try{SF=await post('slots/files');slfill()}catch(e){say(e.message,1)}}
+$('slkind').onchange=slfill;$('slfile').onchange=slpick;
+$('slread').onclick=()=>go('slots/list');
+$('slsend').onclick=()=>{const k=$('slkind').value,slot=$('slslot').value,name=$('slname').value.trim(),file=$('slfile').value;
+  if(!SL)return say('Leia a pedaleira primeiro.',1);if(!file||!slot)return say('Escolha arquivo e slot vazio.',1);
+  if(!/^[A-Za-z0-9][ -~]{0,15}$/.test(name))return say('Nome: até 16 caracteres, sem acento.',1);
+  if(!confirm(`Enviar "${file}" para ${SLN[k]} ${slot} como "${name}"?\n\nO slot está vazio; nada é apagado. A lista é salva antes e conferida depois.`))return;
+  $('slres').textContent='';go('slots/upload',{kind:k,file,slot,name})};
+for(const b of document.querySelectorAll('nav button'))if(b.dataset.tab==='slots')b.addEventListener('click',()=>{if(!SF)slload()});
+es.addEventListener('message',()=>{for(const b of['slread','slsend'])$(b).disabled=S.rec!=='idle'||!!S.job;
+  const o=S.job_result?.out;if(!o||S.job||S.jid===SL?._jid)return;
+  if(o.slots){SL={...o.slots,_jid:S.jid};$('slfw').textContent='firmware '+SL.firmware;for(const k of['nams','irs','clones'])sltable(k);slfill()}
+  else if(o.slots_sent){$('slres').textContent=o.slots_sent;SL._jid=S.jid;go('slots/list')}});
+if(location.hash==='#slots')slload();
 </script>
 </body>
 </html>

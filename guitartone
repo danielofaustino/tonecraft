@@ -671,27 +671,17 @@ def cmd_ir_upload(o):
     import irgen, reamp
     h, rate = sf.read(o.wav, dtype="float64")
     if h.ndim > 1: die("IR precisa ser mono")
-    if rate != pedal.DEVICE_RATE: die(f"o upload pela USB espera {pedal.DEVICE_RATE} Hz (o wav tem {rate}); gere com `guitartone ir` sem --rate")
+    if rate != pedal.DEVICE_RATE or len(h) != IR_SAMPLES:
+        h, kept = irgen.convert(h, rate)
+        print(f"convertido de {rate} Hz para {pedal.DEVICE_RATE} Hz / {IR_SAMPLES} amostras (energia mantida {kept:.2%})")
     if not 1 <= o.slot <= pedal.USER_IR_SLOTS: die(f"User IR 1-{pedal.USER_IR_SLOTS}")
-    name = (o.name or Path(o.wav).stem)[:31]
+    name = (o.name or Path(o.wav).stem)[:16]          # a pedaleira guarda 16 caracteres
     img = ir_image(USER_IR_BASE + o.slot - 1, name, irgen.samples24(h, IR_SAMPLES))
     frames = frames_for_upload(IR_UPLOAD_KIND, img)
     print(f"User IR {o.slot} <- {o.wav} como {name!r}: {len(h)} amostras (envia {IR_SAMPLES}), {len(frames)} quadros SysEx")
     if not o.write: print("DRY-RUN (nada enviado). Use --write para enviar."); return
-    fw = firmware()
-    if fw != KNOWN_FW: die(f"firmware {fw}; o upload foi mapeado na {KNOWN_FW}")
-    before = {k: inventory(k) for k in ("clones", "nams", "irs")}
-    BACKUPS.mkdir(exist_ok=True)
-    bk = BACKUPS / f"inventario-{datetime.now():%Y%m%d-%H%M%S}.json"; bk.write_text(json.dumps(before, indent=1, ensure_ascii=False))
-    print(f"inventario salvo: {bk}")
-    if o.slot in before["irs"]: die(f"User IR {o.slot} ja tem {before['irs'][o.slot]!r}: escolha um vazio (nao ha como fazer backup de IR pela USB)")
-    amp_setup()
-    with RawAmpero() as d: ack = d.send_frames(frames)
-    after = {k: inventory(k) for k in ("clones", "nams", "irs")}
-    if after["irs"].get(o.slot, "").strip() != name.strip(): die(f"o inventario nao mostra o IR novo (ack {ack.payload.hex() if ack else None})")
-    changed = [k for k in ("clones", "nams") if after[k] != before[k]] + (["irs (outros slots)"] if {k: v for k, v in after["irs"].items() if k != o.slot} != before["irs"] else [])
-    if changed: die(f"o IR entrou, mas mudou tambem: {', '.join(changed)} (compare com {bk})")
-    print(f"enviado e conferido: User IR {o.slot} = {after['irs'][o.slot]!r}; nada mais mudou. Rode `guitartone cabs` para medi-lo")
+    send_verified("irs", o.slot, name, frames)
+    print("Rode `guitartone cabs` para medi-lo")
 
 
 def inventory(kind):
@@ -701,8 +691,34 @@ def inventory(kind):
     return {int(k): v.strip() for k, v in ast.literal_eval(line[len(kind) + 1:]).items() if v.strip()}
 
 
+KINDS = {"clones": "Sound Clone", "nams": "NAM Slot", "irs": "User IR"}
+
+
+def send_verified(kind, slot, name, frames):
+    """Envio seguro para um slot VAZIO: firmware conferido, inventario salvo antes, recusa slot ocupado,
+    envia, le de novo e so aceita se o slot novo bateu e nada mais mudou. Devolve o dict do resultado."""
+    label = f"{KINDS[kind]} {slot}"
+    fw = firmware()
+    if fw != KNOWN_FW: die(f"firmware {fw}; o upload foi mapeado na {KNOWN_FW}")
+    before = {k: inventory(k) for k in KINDS}
+    BACKUPS.mkdir(exist_ok=True)
+    bk = BACKUPS / f"inventario-{datetime.now():%Y%m%d-%H%M%S}.json"; bk.write_text(json.dumps(before, indent=1, ensure_ascii=False))
+    print(f"inventario salvo: {bk}")
+    if slot in before[kind]: die(f"{label} ja tem {before[kind][slot]!r}: escolha um vazio")
+    amp_setup()
+    with RawAmpero() as d: ack = d.send_frames(frames)
+    after = {k: inventory(k) for k in KINDS}
+    got = after[kind].get(slot, "").strip()
+    if not got or not name.strip().startswith(got): die(f"o inventario nao mostra {label} novo (ack {ack.payload.hex() if ack else None})")
+    changed = [k for k in KINDS if k != kind and after[k] != before[k]]
+    if {k: v for k, v in after[kind].items() if k != slot} != before[kind]: changed.append(f"{kind} (outros slots)")
+    if changed: die(f"{label} entrou, mas mudou tambem: {', '.join(changed)} (compare com {bk})")
+    print(f"enviado e conferido: {label} = {got!r}; nada mais mudou")
+    return {"slot": slot, "name": got, "backup": str(bk)}
+
+
 def cmd_clone_upload(o):
-    """Envia um .clo (Sound Clone da Hotone) para um slot CLONE VAZIO. Sem --write so mostra. NAO testado na pedaleira."""
+    """Envia um .clo (Sound Clone da Hotone) para um slot CLONE VAZIO. Sem --write so mostra."""
     from ampero2.namb import clone_image
     from ampero2.protocol import CLONE_UPLOAD_KIND, frames_for_upload
     raw = Path(o.clo).read_bytes()
@@ -712,21 +728,56 @@ def cmd_clone_upload(o):
     frames = frames_for_upload(CLONE_UPLOAD_KIND, clone_image(o.slot - 1, name, raw))
     print(f"Sound Clone {o.slot} <- {o.clo} como {name!r}: {len(raw)} bytes, {len(frames)} quadros SysEx")
     if not o.write: print("DRY-RUN (nada enviado). Use --write para enviar."); return
+    send_verified("clones", o.slot, name, frames)
+
+
+def nam_to_namb(path):
+    """.nam (A1 ou A2) -> .namb como o editor da Hotone faz: A2 vira o submodelo menor (Lite). Confere o resultado."""
+    import struct, zlib
+    import nam2namb
+    m = json.loads(Path(path).read_text())
+    arch = m.get("architecture")
+    if arch != "SlimmableContainer": die(f"{Path(path).name}: nao e A2 ({arch}); o firmware 1.7.0 so carrega A2")
+    import contextlib, io as _io
+    with contextlib.redirect_stderr(_io.StringIO()): b = nam2namb.convert(m, 0.0)
+    magic, ver, _, size, woff, wc, _, crc = struct.unpack_from("<IHHIIIII", b, 0)
+    if magic != 0x4E414D42 or ver != 1 or size != len(b) or len(b) - woff != wc * 4 or zlib.crc32(b[:24] + b[28:]) != crc:
+        die("conversao para .namb nao passou na conferencia do formato")
+    return b, m
+
+
+def cmd_nam_upload(o):
+    """Converte um .nam A2 e envia para um NAM Slot VAZIO. Sem --write so mostra."""
+    from ampero2.namb import upload_image
+    from ampero2.protocol import NAM_UPLOAD_KIND, frames_for_upload
+    if not 1 <= o.slot <= pedal.NAM_SLOTS: die(f"NAM Slot 1-{pedal.NAM_SLOTS}")
+    namb, m = nam_to_namb(o.nam)
+    name = (o.name or Path(o.nam).stem)[:16]
+    frames = frames_for_upload(NAM_UPLOAD_KIND, upload_image(o.slot - 1, name, namb))
+    meta = m.get("metadata") or {}
+    print(f"NAM Slot {o.slot} <- {Path(o.nam).name} como {name!r}: .namb {len(namb)} bytes (submodelo Lite), "
+          f"{meta.get('gear_type', '?')}, {len(frames)} quadros SysEx")
+    if not o.write: print("DRY-RUN (nada enviado). Use --write para enviar."); return
+    r = send_verified("nams", o.slot, name, frames)
+    loc = pedal.local(); lib = loc.setdefault("nam_library", {})
+    lib[name] = {"file": str(o.nam), "gear_type": meta.get("gear_type"), "gear_model": meta.get("gear_model"), "a2": True, "slot_name": r["name"]}
+    pedal.LOCAL.write_text(json.dumps(loc, indent=1, ensure_ascii=False))
+
+
+def cmd_slots(_):
+    """Slots de NAM, Sound Clone e User IR (so leitura), em JSON numa linha "SLOTS {...}" para a interface."""
     fw = firmware()
-    if fw != KNOWN_FW: die(f"firmware {fw}; o upload foi mapeado na {KNOWN_FW}")
-    before = {k: inventory(k) for k in ("clones", "nams", "irs")}
-    BACKUPS.mkdir(exist_ok=True)
-    bk = BACKUPS / f"inventario-{datetime.now():%Y%m%d-%H%M%S}.json"; bk.write_text(json.dumps(before, indent=1, ensure_ascii=False))
-    print(f"inventario salvo: {bk}")
-    if o.slot in before["clones"]: die(f"Sound Clone {o.slot} ja tem {before['clones'][o.slot]!r}: escolha um vazio")
-    amp_setup()
-    with RawAmpero() as d: ack = d.send_frames(frames)
-    after = {k: inventory(k) for k in ("clones", "nams", "irs")}
-    want = {**before["clones"], o.slot: name}
-    if after["clones"].get(o.slot, "").strip() != name.strip(): die(f"o inventario nao mostra o clone novo (ack {ack.payload.hex() if ack else None})")
-    changed = [k for k in ("nams", "irs") if after[k] != before[k]] + (["clones (outros slots)"] if {k: v for k, v in after["clones"].items() if k != o.slot} != {k: v for k, v in want.items() if k != o.slot} else [])
-    if changed: die(f"o clone entrou, mas mudou tambem: {', '.join(changed)} (compare com {bk})")
-    print(f"enviado e conferido: Sound Clone {o.slot} = {after['clones'][o.slot]!r}; nada mais mudou")
+    inv = {k: inventory(k) for k in KINDS}
+    nams = {}
+    for k, n in inv["nams"].items():
+        fam = next((h["family"] for g in ("clean", "crunch", "drive") for h in pedal.nam_matches({k: n}, g)), None)
+        gain = next((g for g in ("clean", "crunch", "drive") if pedal.nam_matches({k: n}, g)), None)
+        nams[k] = {"name": n, "family": fam, "gain": gain, "full_rig": pedal.nam_full_rig(n)}
+    out = {"firmware": fw, "nams": nams, "clones": {k: {"name": n} for k, n in inv["clones"].items()},
+           "irs": {k: {"name": n, "vendor": "York Audio" if n.startswith("YA ") else None} for k, n in inv["irs"].items()},
+           "sizes": {"nams": pedal.NAM_SLOTS, "clones": pedal.CLONE_SLOTS, "irs": pedal.USER_IR_SLOTS}}
+    loc = pedal.local(); loc.setdefault("device", {}).update({k: inv[k] for k in KINDS}); pedal.LOCAL.write_text(json.dumps(loc, indent=1, ensure_ascii=False))
+    print("SLOTS " + json.dumps(out, ensure_ascii=False))
 
 
 def cmd_device(o):
@@ -832,6 +883,9 @@ def main():
     s.add_argument("-o", "--out", help="pasta de saida (padrao: ao lado do original)"); s.set_defaults(f=cmd_ir_convert)
     s = sp.add_parser("clone-upload", help="envia um .clo para um Sound Clone vazio (dry-run sem --write)"); s.add_argument("clo"); s.add_argument("slot", type=int)
     s.add_argument("--name"); s.add_argument("--write", action="store_true"); s.set_defaults(f=cmd_clone_upload)
+    s = sp.add_parser("nam-upload", help="converte um .nam A2 e envia para um NAM Slot vazio (dry-run sem --write)"); s.add_argument("nam"); s.add_argument("slot", type=int)
+    s.add_argument("--name"); s.add_argument("--write", action="store_true"); s.set_defaults(f=cmd_nam_upload)
+    sp.add_parser("slots", help="lista NAM, Sound Clone e User IR (JSON)").set_defaults(f=cmd_slots)
     sp.add_parser("device", help="checagens da fase 0").set_defaults(f=cmd_device)
     sp.add_parser("patches").set_defaults(f=cmd_patches); sp.add_parser("backup").set_defaults(f=cmd_backup)
     s = sp.add_parser("audition", help="toca o plano sem salvar"); s.add_argument("plan", nargs="?"); s.add_argument("--stop", action="store_true"); s.set_defaults(f=cmd_audition)

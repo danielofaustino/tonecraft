@@ -389,6 +389,43 @@ def save_plan(tone, blocks):
     return p
 
 
+# ---------- NAM / IR / Sound Clone ----------
+LIBDIR = gr.ROOT / "nams_irs"
+SLOT_KINDS = {"nams": (".nam", "nam-upload", 30), "irs": (".wav", "ir-upload", 50), "clones": (".clo", "clone-upload", 30)}
+
+
+def slot_files():
+    """Arquivos que podem ir para a pedaleira, so de nams_irs/. NAM: so A2 (o firmware 1.7.0 recusa A1)."""
+    out = {k: [] for k in SLOT_KINDS}
+    if not LIBDIR.exists(): return out
+    for f in sorted(LIBDIR.rglob("*")):
+        if not f.is_file() or "__MACOSX" in f.parts or f.name.startswith("."): continue
+        rel = str(f.relative_to(LIBDIR)); ext = f.suffix.lower()
+        if ext == ".nam":
+            try: d = json.loads(f.read_text())
+            except (ValueError, OSError): continue
+            m = d.get("metadata") or {}
+            out["nams"].append({"file": rel, "a2": d.get("architecture") == "SlimmableContainer", "gear": m.get("gear_model") or "",
+                                "full_rig": m.get("gear_type") == "amp_cab", "name": f.stem[:16]})
+        elif ext == ".wav" and "ampero_44k" not in f.parts: out["irs"].append({"file": rel, "name": f.stem[:16]})
+        elif ext == ".clo": out["clones"].append({"file": rel, "name": f.stem[:16]})
+    return out
+
+
+def slot_file(rel, ext):
+    """Caminho dentro de nams_irs/, sem sair dela."""
+    if not isinstance(rel, str) or ".." in Path(rel).parts or not rel.lower().endswith(ext): raise Fail("arquivo invalido")
+    p = (LIBDIR / rel).resolve()
+    if LIBDIR.resolve() not in p.parents or not p.is_file(): raise Fail("arquivo nao existe em nams_irs/")
+    return p
+
+
+def slots_out(o):
+    line = next((l for l in reversed(o.splitlines()) if l.startswith("SLOTS ")), None)
+    if not line: raise Fail("a pedaleira nao respondeu a lista de slots")
+    return {"slots": json.loads(line[6:])}
+
+
 def api(path, b):
     if path == "catalog": return catalog()
     if path == "tone/save":
@@ -495,6 +532,19 @@ def api(path, b):
     elif path == "tone/stop":
         bump(audition=None)
         job("Voltando ao patch de antes", [ROOT / "guitartone", "audition", "--stop"], cancellable=False, quiet=False)
+    elif path == "slots/files": return slot_files()
+    elif path == "slots/list": job("Lendo os slots da Ampero", [ROOT / "guitartone", "slots"], slots_out, cancellable=False, quiet=False)
+    elif path == "slots/upload":
+        kind = b.get("kind")
+        if kind not in SLOT_KINDS: raise Fail("tipo invalido")
+        ext, cmd, n = SLOT_KINDS[kind]
+        f = slot_file(b.get("file"), ext)
+        slot = int(num(b.get("slot"), 1, n, "slot"))
+        name = str(b.get("name") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9][ -~]{0,15}", name): raise Fail("nome: ate 16 caracteres sem acento")
+        # sempre --write: a confirmacao e o dialogo da interface; o guitartone recusa slot ocupado e confere depois
+        job(f"Enviando para a Ampero ({kind} {slot})", [ROOT / "guitartone", cmd, f, slot, "--name", name, "--write"],
+            lambda o: {"slots_sent": o.strip().splitlines()[-1]}, cancellable=False, quiet=False)       # interromper SysEx no meio pode travar
     elif path == "tone/apply":
         if b.get("write"): bump(audition=None)
         # nunca --force-firmware; --overwrite so com confirmacao propria na interface (o guitartone faz backup antes)

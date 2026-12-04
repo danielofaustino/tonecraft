@@ -115,14 +115,14 @@ NAM_FAMILIES = {
 NAM_FAMILIES["crunch"] += ("Bogner Ecstasy Blue", "Fender Tweed Deluxe")
 NAM_FAMILIES["clean"] += ("Bogner Shiva", "Two-Rock")
 FAMILY_WORDS = {   # palavras que identificam a familia no NOME de um NAM ja carregado na pedaleira
-    "Fender Deluxe Reverb": ("deluxe", "dlx"), "Fender Twin Reverb": ("twin",), "Dumble": ("dumble", "ods", "overdrive special"),
-    "Marshall Plexi": ("plexi", "1959", "slp", "super lead"), "Vox AC30": ("ac30", "ac-30", "vox"), "Marshall JTM45": ("jtm45", "jtm 45", "jtm"),
-    "Marshall JCM800": ("jcm800", "jcm 800", "2203", "800"), "Mesa Rectifier": ("rectifier", "recto", "dual rec", "mesa"),
+    "Fender Deluxe Reverb": ("deluxe", "dlx", "bfdri"), "Fender Twin Reverb": ("twin",), "Dumble": ("dumble", "ods", "overdrive special"),
+    "Marshall Plexi": ("plexi", "px45", "1959", "slp", "super lead"), "Vox AC30": ("ac30", "ac-30", "vox"), "Marshall JTM45": ("jtm45", "jtm 45", "jtm"),
+    "Marshall JCM800": ("jcm800", "jcm 800", "2203", "800"), "Mesa Rectifier": ("rectifier", "recto", "recti", "dual rec", "mesa"),
     "EVH 5150": ("5150", "evh", "6505", "peavey"),
     "Bogner Ecstasy": ("xtc red", "red xtc", "ecstasy", "bogner lead", "xtc"), "Bogner Ecstasy Blue": ("blue xtc", "xtc blue"),
     "Bogner Shiva": ("shiva",), "Diezel VH4": ("diezel", "dizzel", "vh4"), "Marshall JVM": ("jvm", "js410"),
     "Friedman BE": ("friedman", "be100", "be-100"),
-    "Fender Tweed Deluxe": ("tweed", "5e3"), "Two-Rock": ("two rock", "tworock", "two-rock"),
+    "Fender Tweed Deluxe": ("tweed", "5e3", "twdlx"), "Two-Rock": ("two rock", "tworock", "two-rock"),
 }
 
 
@@ -139,6 +139,7 @@ def nam_matches(names, gain_class, prefer=""):
         # dentro da mesma familia, a captura cujo nome indica o ganho certo vem antes (ex. "JCM800 Clean" para limpo)
         g = 0 if any(w in low.split() or w in low for w in GAIN_WORDS[gain_class]) else 1
         if prefer and prefer.lower() in low: out.append((0, g, slot, n, prefer)); continue
+        if any(w in low for w in FAMILY_WORDS["Fender Tweed Deluxe"]) and "Fender Tweed Deluxe" not in fams: continue
         for rank_, fam in enumerate(fams):
             if any(w in low for w in FAMILY_WORDS[fam]): out.append((1 + rank_, g, slot, n, fam)); break
     return [{"slot": s, "name": n, "family": f} for _, _, s, n, f in sorted(out)]
@@ -148,7 +149,7 @@ def nam_full_rig(name):
     """True se o NAM carregado com este nome ja inclui a caixa (amp_cab), False se e so o amp, None se nao sabemos.
     Vem de pedal.json["nam_library"] (nome no slot -> metadados do .nam), montado a partir dos arquivos baixados."""
     lib = local().get("nam_library", {})
-    e = lib.get(name) or lib.get(name.strip())
+    e = lib.get(name) or lib.get(name.strip()) or next((v for v in lib.values() if v.get("slot_name") == name.strip()), None)
     return None if not e else e.get("gear_type") == "amp_cab"
 
 
