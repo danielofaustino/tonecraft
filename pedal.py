@@ -35,10 +35,14 @@ AMP_LIKE = ("AMP", "PRE AMP", "NAM", "CLONE")
 # Fracao do DSP por bloco. NAM: review (~78% sozinho, ~91% com drive+delay+reverb). O resto e CHUTE coerente
 # com isso (drive+delay+reverb ~ 13%) e com "12 blocos Hotone cabem". Meça na tela da unidade e grave em pedal.json.
 DSP_BUDGET = 1.0
-DSP_COST = {"NAM": .78, "CLONE": .30, "AMP": .15, "PRE AMP": .10, "CAB": .04, "IR": .05, "DRV": .04, "DYN": .03,
+DSP_COST = {"NAM": .78, "CLONE": .30, "AMP": .15, "PRE AMP": .10, "CAB": .0, "IR": .05, "DRV": .04, "DYN": .03,
             "WAH": .03, "FREQ": .04, "EQ": .02, "MOD": .04, "DLY": .04, "RVB": .05, "VOL": .01,
             "FX SND": .01, "FX RTN": .01, "FX LOOP": .01}
-DSP_SOURCE = {"NAM": ("medido 2026-12-03 na tela da unidade (FW 1.7.0, A2 Lite), igual ao review", .9)}
+DSP_SOURCE = {"NAM": ("medido 2026-12-03 na tela da unidade (FW 1.7.0, A2 Lite), igual ao review", .9),
+              "CAB": ("medido 2026-12-03: NAM + CAB = 78%, igual ao NAM sozinho", .8),
+              "DRV": ("medido em conjunto: drive + delay + reverb = 13% (2026-12-03)", .6),
+              "DLY": ("medido em conjunto: drive + delay + reverb = 13% (2026-12-03)", .6),
+              "RVB": ("medido em conjunto: drive + delay + reverb = 13% (2026-12-03)", .6)}
 DSP_DEFAULT_CONF = .2       # chute
 
 # ---------- IR ----------

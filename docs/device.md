@@ -13,7 +13,7 @@ Confidence key: **measured** (on this unit, in this repo) · **vendor** (Hotone 
 | Native NAM module, runs NAM **A2** models at A2-Lite size; ~30 NAM slots | vendor | `--strategy nam`, `pedal.NAM_SLOTS` |
 | Import: Ampero II desktop **1.5.1+** or Stage mobile **1.2.2+**, "NAM Manage" | vendor | `plan.nam_todo` |
 | A1 `.nam` files do not load; old path is `.clo` via Sound Clone (CLONE, 30 slots) | vendor | `pedal.NAM_IMPORT` |
-| One NAM model **78%** DSP (measured 2026-12-03, top-right meter on the unit, NAM block alone); ~**91%** with drive + delay + reverb (review, not measured yet) | measured + review | `pedal.DSP_COST` |
+| One NAM model **78%** DSP (measured 2026-12-03, top-right meter on the unit, NAM block alone); NAM + CAB still **78%** (cab ~0%); Green Drive + NAM + Digital Delay S + Small Plate **91%** (all measured 2026-12-03, matching the review) | measured + review | `pedal.DSP_COST` |
 | Our SysEx path (`ampero2`) reads/writes patches on V1.7.0; V1.5.1 image differs (7609 vs 7705 bytes) | measured | `apply` firmware guard |
 | `.nam` -> `.namb` conversion needs the editor's own library (macOS path in `ampero2.namb`); **no Linux converter** | measured (code) | NAM upload stays in the official editor |
 

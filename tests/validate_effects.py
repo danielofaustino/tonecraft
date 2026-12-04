@@ -84,7 +84,7 @@ d = pedal.dsp_estimate([{"category": "NAM"}])
 check(abs(d["total"] - .78) < 1e-9 and d["fits"], f"NAM sozinho {d['total']:.0%}")
 d = pedal.dsp_estimate([{"category": c} for c in ("NAM", "DRV", "DLY", "RVB")])
 check(abs(d["total"] - .91) < .011, f"NAM + drive + delay + reverb {d['total']:.0%} (review: ~91%)")
-blocks = [{"category": c} for c in ("DYN", "DRV", "NAM", "CAB", "EQ", "MOD", "DLY", "RVB")]
+blocks = [{"category": c} for c in ("DYN", "DRV", "NAM", "CAB", "EQ", "MOD", "FREQ", "DLY", "RVB")]
 fit, dropped = pedal.fit_budget(blocks, gt.OPTIONAL)
 check(pedal.dsp_estimate(fit)["fits"] and dropped and dropped[0]["category"] == "EQ", f"acima do orcamento: tira {[b['category'] for b in dropped]}")
 check(pedal.dsp_estimate([{"category": c} for c in ("DYN", "DRV", "AMP", "CAB", "EQ", "MOD", "DLY", "RVB", "FREQ", "WAH", "VOL", "DYN")])["fits"],
