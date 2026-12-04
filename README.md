@@ -1,11 +1,43 @@
-# ToneCraft: Ampero II Stage on Linux (tone, record, film, publish)
+# ToneCraft
 
-    ./tonecraft                          # opens the app in its own window (starts the local server if needed)
-    ./install-desktop.sh                 # adds ToneCraft to the Ubuntu app menu (remove: ~/.local/share/applications/tonecraft.desktop)
+**Timbres, gravação e vídeo com a Hotone Ampero II Stage, no Linux.** Gratuito e de código aberto (MIT), feito por um
+guitarrista para facilitar a vida de quem usa a Ampero II Stage na saga dos timbres.
 
-The app (sidebar): Criar (Música → Timbre → Gravar → Finalizar), Pedaleira (NAM Manager, IR e Sound Clone, Patches,
-Ampero II Stage info), Guitarras (pick your guitar type from drawings) and Aprender (tone lessons for live and recording).
-Under the hood it is still `guitarreel-ui` (local server on 127.0.0.1) + the `guitarreel` and `guitartone` CLIs below.
+> Projeto independente: não é afiliado, patrocinado nem aprovado pela Hotone nem pelo TONE3000.
+> "Hotone" e "Ampero" são marcas dos seus donos. Use por sua conta e risco e faça um backup oficial antes.
+
+## O que ele faz
+
+- **Criar um timbre a partir de uma música:** busque no YouTube ou use um arquivo, escolha o trecho do solo, e o ToneCraft
+  separa a guitarra (Demucs), mede ganho, eco, reverb e equilíbrio de frequências, e monta um plano para a Ampero: amp da
+  Hotone ou um modelo **NAM A2**, caixa ou IR, EQ, delay, reverb e gate. Cada escolha vem com o motivo e uma confiança (0–1).
+- **Ouvir na pedaleira sem salvar**, ajustar nos knobs da tela e, só quando você pedir, gravar o patch (com backup antes
+  e conferência depois).
+- **Aproximar da gravação por reamp:** toca o seu sinal seco pela Ampero e escolhe caixa/IR, EQ e o NAM mais parecido.
+- **Gravar guitarra + backing + câmera** em sincronia e gerar o vídeo vertical (Reels, Shorts, TikTok).
+- **Pedaleira:** NAM Manager (envia .nam A2 direto do Linux), IR e Sound Clone, os 300 patches, informações da unidade,
+  backup completo e integração com o **TONE3000** para baixar NAM e IR.
+- **Guitarras:** escolha o tipo da sua guitarra pelos desenhos; o ToneCraft usa os captadores para sugerir a posição.
+- **Aprender:** lições curtas de timbragem na Ampero para palco e gravação, com números medidos em uma unidade real.
+
+## Instalar (Ubuntu 24.04 ou mais novo)
+
+    sudo apt install ffmpeg pipewire-bin alsa-utils nodejs cmake g++ google-chrome-stable   # ou chromium
+    ./setup.sh                 # cria .venv com as dependências Python (nada fora da pasta, sem sudo)
+    ./install-desktop.sh       # coloca o ToneCraft no menu de aplicativos
+    ./tonecraft                # abre o app numa janela própria (sobe o servidor local em 127.0.0.1)
+
+Ligue a Ampero pelo USB-C (firmware **V1.7.0**). Em **Configurações**, confira a pedaleira (USB, MIDI, áudio) e escolha a
+webcam. Feche o app da Hotone no celular (Bluetooth) enquanto usa o ToneCraft.
+
+**TONE3000 (opcional):** cada usuário cria a sua chave grátis em tone3000.com → Settings → API Keys e cola a chave
+**publicável** (`t3k_pub_…`) em Configurações. A sessão fica só no seu computador.
+
+## Estado
+
+Testado com uma Ampero II Stage (firmware V1.7.0) no Ubuntu: envio de NAM, IR e Sound Clone pelo Linux, gravação de
+patches com conferência, medição de caixas/IR e dos NAM por reamp, DSP medido (1 NAM = 78%). Resultados de semelhança
+em `docs/resultados-2026-12-03.md`; fatos e limites da pedaleira em `docs/device.md`. Windows ainda não (o áudio usa PipeWire).
 
 ## Command line (formerly "guitarreel")
 
@@ -64,7 +96,7 @@ Modulation, wah, reverb, mic/IR and EQ are not estimated.
 
 - PipeWire's "Surround 7.1" profile reorders the pedal's channels: USB 3/4 show up as FC/LFE and 5/6 as RL/RR.
 - USB 1/2 = chain A, 3/4 = chain B, 5/6 = FX return, 7/8 = dry input.
-- Reading a patch over SysEx also **selects** it: unsaved edits are lost.
+- Reading the **selected** patch over SysEx returns its unsaved edit, not the stored one; reading another patch selects it.
 - A patch named "Empty" can hold content. `apply` checks the 12 slots, not the name.
 - A dump can return a late 8-byte frame; validate size (7705) and index.
 - Firmware V1.5.1 uses a different image (7609 bytes); `apply --write` refuses anything but V1.7.0 unless you pass `--force-firmware` (untested, do not).
@@ -78,6 +110,9 @@ Wrong ids or values can hang the pedal until a power cycle. Make an official Hot
 
 Our code is MIT. Nothing below is bundled; `setup.sh` fetches it.
 Protocol: [jpfaria/hotone-ampero-2](https://github.com/jpfaria/hotone-ampero-2) (MIT), see also
-[dtnprt/ampero2-com-re](https://github.com/dtnprt/ampero2-com-re) (MIT). Separation: Demucs (code MIT; the licence of the
+[dtnprt/ampero2-com-re](https://github.com/dtnprt/ampero2-com-re) (MIT). `nam2namb.py` is the Python port of TONE3000's
+[nam-binary-loader](https://github.com/tone-3000/nam-binary-loader) converter (MIT, notice kept in the file).
+TONE3000 integration uses the official [TONE3000 API](https://www.tone3000.com/api) (free tier: OAuth Select flow and
+account lists); downloaded captures belong to their creators and are never bundled. Separation: Demucs (code MIT; the licence of the
 `htdemucs_6s` **weights** is disputed, check before commercial use). yt-dlp (Unlicense), ffmpeg, PipeWire, Ardour.
 No Hotone firmware, presets, IRs or manuals, and no third-party audio, are included.
