@@ -520,9 +520,9 @@ def is_blank(raw):
     return all(c is None for c in patch.parse_image(raw).slot_codes)
 
 
-def cmd_backup(_):
+def cmd_backup(_, d=None):
     from ampero2 import patch
-    d = BACKUPS / datetime.now().strftime("%Y%m%d-%H%M%S"); d.mkdir(parents=True)
+    d = d or BACKUPS / datetime.now().strftime("%Y%m%d-%H%M%S"); d.mkdir(parents=True, exist_ok=True)
     start, listing, blank, odd = current_label(), amp("patches"), [], []
     (d / "patches.txt").write_text(listing)
     try:
@@ -917,7 +917,7 @@ def cmd_nam_compare(o):
 
 
 def last_full_backup():
-    full = sorted(d for d in BACKUPS.glob("2*") if d.is_dir() and (d / "resumo.json").exists()) if BACKUPS.exists() else []
+    full = sorted((d for d in BACKUPS.iterdir() if d.is_dir() and (d / "resumo.json").exists()), key=lambda d: d.stat().st_mtime) if BACKUPS.exists() else []
     return full[-1] if full else None
 
 
@@ -963,6 +963,38 @@ def cmd_patch_list(o):
         e["edited_since"] = lab in newer and (not d or newer[lab].stat().st_mtime > d.stat().st_mtime)
         out["patches"].append(e)
     print("PATCHES " + json.dumps(out, ensure_ascii=False))
+
+
+def cmd_full_backup(_):
+    """Tudo o que da para ler da pedaleira, numa pasta: os 300 patches, as listas de NAM/IR/Sound Clone, as globais
+    e os arquivos locais do ToneCraft. O audio dos NAM/IR nao volta pela USB: guardamos de onde cada um veio."""
+    import shutil
+    fw = firmware()
+    if fw != KNOWN_FW: die(f"firmware {fw}; o backup foi mapeado na {KNOWN_FW}")
+    d = BACKUPS / f"completo-{datetime.now():%Y%m%d-%H%M%S}"; d.mkdir(parents=True)
+    inv = {k: inventory(k) for k in KINDS}
+    (d / "inventario.json").write_text(json.dumps(inv, indent=1, ensure_ascii=False))
+    glob_pages = {}
+    for pg in (1, 2, 6, 7, 8):
+        try: glob_pages[pg] = amp("global", pg).strip()
+        except SystemExit as e: glob_pages[pg] = f"erro: {e}"
+    (d / "globais.json").write_text(json.dumps(glob_pages, indent=1))
+    loc = pedal.local()
+    lib = loc.get("nam_library", {})
+    origem = {"nams": {k: next((v["file"] for n, v in lib.items() if v.get("slot_name") == name.strip() or n == name.strip()), None) for k, name in inv["nams"].items()}}
+    (d / "origem_nam_ir.json").write_text(json.dumps(origem, indent=1, ensure_ascii=False))
+    for f in ("pedal.json", "cabs.json", "nams.json", "config.json", "guitars.json"):
+        if (ROOT / f).exists(): shutil.copy2(ROOT / f, d / f)
+    cmd_backup(None, d)
+    (d / "LEIA-ME.txt").write_text(
+        f"Backup completo da Ampero II Stage feito pelo ToneCraft em {datetime.now():%d/%m/%Y %H:%M} (firmware {fw}).\n"
+        "- A*-*.bin: os 300 patches (imagem SysEx; o ToneCraft le e grava esse formato)\n"
+        "- inventario.json: nomes dos NAM, User IR e Sound Clone em cada slot\n"
+        "- globais.json: paginas de configuracao global (bytes crus)\n"
+        "- origem_nam_ir.json: de qual arquivo local veio cada NAM (o audio dos NAM/IR nao volta pela USB)\n"
+        "- pedal.json, cabs.json, nams.json, config.json, guitars.json: medicoes e ajustes do ToneCraft\n"
+        "Para backup oficial dos NAM/IR, guarde tambem a pasta nams_irs/ e use o app da Hotone.\n")
+    print(f"backup completo em {d}: {len(list(d.glob('A*-*.bin')))} patches, {len(inv['nams'])} NAM, {len(inv['irs'])} IR, {len(inv['clones'])} clones")
 
 
 def cmd_info(_):
@@ -1125,6 +1157,7 @@ def main():
     sp.add_parser("slots", help="lista NAM, Sound Clone e User IR (JSON)").set_defaults(f=cmd_slots)
     sp.add_parser("patch-list", help="os 300 patches (nomes ao vivo + conteudo do ultimo backup), JSON").set_defaults(f=cmd_patch_list)
     sp.add_parser("info", help="resumo da pedaleira para a interface, JSON").set_defaults(f=cmd_info)
+    sp.add_parser("full-backup", help="backup completo: patches, listas, globais e arquivos do ToneCraft").set_defaults(f=cmd_full_backup)
     s = sp.add_parser("nams", help="mede o perfil de cada NAM carregado por reamp (so leitura, ~7 min)"); s.add_argument("slots", type=int, nargs="*"); s.set_defaults(f=cmd_nams)
     s = sp.add_parser("nam-compare", help="compara NAMs carregados pelo som (so leitura)"); s.add_argument("slots", type=int, nargs="+"); s.set_defaults(f=cmd_nam_compare)
     sp.add_parser("device", help="checagens da fase 0").set_defaults(f=cmd_device)

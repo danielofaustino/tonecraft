@@ -9,9 +9,7 @@ Under the hood it is still `guitarreel-ui` (local server on 127.0.0.1) + the `gu
 
 ## Command line (formerly "guitarreel")
 
-Unofficial Linux tools for the **Hotone Ampero II Stage**: record guitar + backing track + webcam in sync,
-render a vertical 1080x1920 video (Shorts / Reels / TikTok), and draft a pedal patch from a recording.
-Not affiliated with or endorsed by Hotone. "Hotone" and "Ampero" are trademarks of their owner.
+ 
 
     ./setup.sh
     ./guitarreel-ui                      # local web app (127.0.0.1): YouTube search, live 9:16 preview, record, mix, patch

@@ -256,6 +256,24 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
 .ncard small{color:var(--mut);font-size:11.5px}
 .ncard .g{display:inline-block;border-radius:4px;padding:0 6px;margin-right:4px;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
 .g.clean{background:#1f3a48;color:#a7d7ef}.g.crunch{background:#4a3416;color:#f6c77a}.g.drive{background:#4a1c18;color:#f6a49a}
+.t3k .splash{border:1px solid #352e27;border-radius:12px;padding:16px 18px;background:linear-gradient(135deg,#221c17,#1a1613);max-width:760px}
+.t3k .who{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.t3k .who img{width:30px;height:30px;border-radius:50%;object-fit:cover;background:#333}
+.t3k .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.t3k .tabs button.on{border-color:var(--acc);color:var(--acc)}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.tcard{border:1px solid #352e27;border-radius:12px;overflow:hidden;background:#1a1714;display:flex;flex-direction:column}
+.tcard .img{aspect-ratio:16/10;background:#0e0c0b center/cover no-repeat}
+.tcard .body{padding:8px 10px;display:grid;gap:4px;font-size:12.5px}
+.tcard b{font-size:13.5px;line-height:1.25}
+.tcard .tags span{display:inline-block;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;border:1px solid #4a4036;border-radius:4px;padding:0 5px;margin-right:4px;color:#d9b884}
+.tcard .by{display:flex;align-items:center;gap:6px;color:var(--mut)}
+.tcard .by img{width:18px;height:18px;border-radius:50%;object-fit:cover}
+.tcard .act{display:flex;gap:6px;padding:0 10px 10px}
+.t3kbrand{font-size:11px;color:var(--mut);margin-top:8px}
+.recs{border:1px solid #352e27;border-radius:12px;padding:12px 16px;margin:6px 0 4px;background:linear-gradient(180deg,#1f1b17,#1a1714);max-width:1040px}
+.recs .fam{display:inline-flex;align-items:center;gap:6px;border:1px solid #3a332c;border-radius:20px;padding:3px 10px;margin:3px 4px 3px 0;font-size:12.5px}
+.recs .fam.ok{border-color:#557a45;color:#bfe3ae}.recs .fam.miss{border-color:#7a5a2e;color:#f6c77a}
 @media(max-width:900px){body,body.stage-on{display:block}#side{height:auto}}
 </style>
 </head>
@@ -415,10 +433,13 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
 
 <section id="slots" hidden>
   <p class="hint" style="margin-top:0">Modelos NAM, Sound Clone e IRs <b>dentro da Ampero</b>. Envia arquivos de <code>nams_irs/</code> só para slots <b>vazios</b>: antes salva a lista em <code>backups/</code>, depois lê de novo e confere que só aquele slot mudou. NAM: só A2 (vira o modelo Lite, como no editor da Hotone). IR: qualquer wav, convertido para 44.1 kHz / 2048 amostras / 24 bit.</p>
-  <p class="row"><button class="pri" id="slread">Ler a pedaleira</button><span id="slfw" class="mut"></span></p>
+  <p class="row"><button class="pri" id="slread">Ler a pedaleira</button><button id="fullbk" title="Patches, listas de NAM/IR/Sound Clone, globais e arquivos do ToneCraft">Backup completo da pedaleira</button><span id="slfw" class="mut"></span></p>
+  <div id="recs"></div>
   <div id="box-nams"><h2>NAM</h2><div id="sl-nams" style="overflow-x:auto"></div></div>
   <div id="box-irs"><h2>User IR</h2><div id="sl-irs" style="overflow-x:auto"></div>
   <h2>Sound Clone</h2><div id="sl-clones" style="overflow-x:auto"></div></div>
+  <h2>TONE3000</h2>
+  <div id="t3k" class="t3k"></div>
   <h2>Enviar para um slot vazio</h2>
   <div class="form">
     <label for="slkind">Tipo</label><select id="slkind"><option value="nams">NAM (.nam A2)</option><option value="irs">IR de caixa (.wav)</option><option value="clones">Sound Clone (.clo)</option></select><span></span>
@@ -470,6 +491,9 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
     <label for="cpreset">Velocidade do render</label><select id="cpreset"></select><span></span>
     <label>Latência medida</label><span id="crtl"></span><span></span>
   </div>
+  <h2>TONE3000</h2>
+  <div class="form"><label for="ct3k">Chave pública</label><input type="text" id="ct3k" placeholder="t3k_pub_…" autocomplete="off" spellcheck="false"><span></span></div>
+  <p class="hint">Para baixar NAM e IR do TONE3000 dentro do ToneCraft: entre em tone3000.com → Settings → API Keys, crie uma chave e cole aqui a <b>publicável</b> (começa com <code>t3k_pub_</code>). Nunca cole a secreta (<code>t3k_cs_</code>).</p>
   <p class="hint">−14 LUFS é o padrão de Instagram, YouTube e TikTok. "veryfast" gera o vídeo rápido, com qualidade quase igual à do "medium". A latência se mede no passo Finalizar, em "Calibrar", com um cabo do FX SEND ao FX RETURN.</p>
   <p class="row"><button class="pri" id="csave">Salvar configurações</button><span class="mut" id="csaved"></span></p>
 </section>
@@ -701,7 +725,7 @@ $('oyes').onclick=()=>{$('dest').value=$('odest').textContent;ap(true,true)};$('
 $('write').onclick=()=>{$('cdest').textContent=$('dest').value||'?';$('confirm').hidden=false};$('no').onclick=()=>$('confirm').hidden=true;$('yes').onclick=()=>{$('confirm').hidden=true;ap(true)};
 
 async function hw(){try{const h=await post('hardware');for(const k in h.cam){const r=$('c_'+k);if(r){r.value=h.cam[k];r.nextElementSibling.textContent=h.cam[k]}}if(h.volume!=null){$('vol').value=h.volume;lab('vol')}}catch{}}
-look();cam();refresh().catch(e=>say(e.message,1));hw();tab(location.hash.slice(1)||'musica');
+look();cam();refresh().catch(e=>say(e.message,1));hw();
 
 /* NAM / IR / Sound Clone */
 let SL=null, SF=null;
@@ -832,11 +856,11 @@ function cdraw(){const c=CF.config,p=CF.pedal;
   $('csize').replaceChildren(...CF.sizes.map(x=>el('option',{value:x,textContent:x.replace('x',' × '),selected:x===c.size})));
   $('cpreset').replaceChildren(...CF.presets.map(x=>el('option',{value:x,textContent:x,selected:x===c.preset})));
   $('clufs').value=c.lufs;$('clufso').textContent=c.lufs+' LUFS';$('cback').value=c.gain_backing_db;$('cbacko').textContent=c.gain_backing_db+' dB';
-  $('crtl').textContent=c.rtl_ms?c.rtl_ms+' ms':'não calibrada'}
+  $('crtl').textContent=c.rtl_ms?c.rtl_ms+' ms':'não calibrada';$('ct3k').value=c.t3k_client_id||''}
 $('clufs').oninput=()=>$('clufso').textContent=$('clufs').value+' LUFS';$('cback').oninput=()=>$('cbacko').textContent=$('cback').value+' dB';
 $('crefresh').onclick=cload;$('ctest').onclick=()=>{go('info');tab('info')};
 $('cvol100').onclick=async()=>{try{await post('volume',{value:1});await cload();say('Volume do PC para a Ampero em 100%. Controle o volume no knob do fone da pedaleira.')}catch(e){say(e.message,1)}};
-$('csave').onclick=async()=>{const b={size:$('csize').value,preset:$('cpreset').value,lufs:+$('clufs').value,gain_backing_db:+$('cback').value};if($('ccam').value)b.camera=$('ccam').value;
+$('csave').onclick=async()=>{const b={size:$('csize').value,preset:$('cpreset').value,lufs:+$('clufs').value,gain_backing_db:+$('cback').value,t3k_client_id:$('ct3k').value.trim()};if($('ccam').value)b.camera=$('ccam').value;
   try{CF=await post('settings/save',b);cdraw();$('csaved').textContent='salvo';setTimeout(()=>$('csaved').textContent='',3000)}catch(e){say(e.message,1)}};
 
 /* ===== camera: avisa antes de gravar se a cadastrada nao esta funcionando ===== */
@@ -895,6 +919,52 @@ post('settings').then(c=>{CF=c;pstat(c.pedal.ok)}).catch(()=>{});
 // tarefa em andamento aparece no LCD
 {const l0=lcd;lcd=function(){l0();if(S.job){$('lamp').textContent=(S.progress||'trabalhando…');$('lamp').className='job'}else $('lamp').className=''}}
 es.addEventListener('message',()=>{if(S.job){$('lamp').textContent=(S.progress||'trabalhando…');$('lamp').className='job'}else $('lamp').className=''});
+
+/* ===== recomendacoes, TONE3000 e backup completo ===== */
+const FAM={clean:['Fender Deluxe Reverb','Fender Twin Reverb','Dumble','Two-Rock','Bogner Shiva'],crunch:['Marshall Plexi','Vox AC30','Marshall JTM45','Fender Tweed Deluxe'],drive:['Marshall JCM800','Mesa Rectifier','EVH 5150','Bogner Ecstasy','Diezel VH4','Marshall JVM','Friedman BE']};
+function recsdraw(){if(!SL?.nams){$('recs').replaceChildren();return}const have=new Set(Object.values(SL.nams).map(v=>v.family).filter(Boolean));
+  const want={};for(const t of lib.tones||[]){const g=t.plan?.analysis?.gain;if(g)want[g]=(want[g]||0)+1}
+  const order=['clean','crunch','drive'].sort((a,b)=>(want[b]||0)-(want[a]||0));const free=SL.sizes.nams-Object.keys(SL.nams).length;
+  const box=el('div',{className:'recs'},el('b',{textContent:'Recomendado para você'}),el('p',{className:'hint',style:'margin:2px 0 8px',textContent:
+    `Baseado nos timbres que você analisou (${order.filter(g=>want[g]).map(g=>`${want[g]} ${GAIN[g]}`).join(', ')||'nenhum ainda'}) e no que já está na pedaleira. ${free?`${free} slot(s) de NAM livres.`:'Os 30 slots de NAM estão ocupados: para trazer algo novo, troque um repetido.'}`}));
+  for(const g of order){const fams=FAM[g];box.append(el('div',{},el('span',{className:'g '+g,style:'margin-right:8px',textContent:GAIN[g]}),...fams.map(f=>el('span',{className:'fam '+(have.has(f)?'ok':'miss'),title:have.has(f)?'já está na pedaleira':'procure no TONE3000 por este amp',textContent:(have.has(f)?'✓ ':'+ ')+f}))))}
+  const miss=Object.values(FAM).flat().filter(f=>!have.has(f));
+  if(miss.length)box.append(el('p',{className:'hint',style:'margin:8px 0 0',textContent:`Faltam ${miss.length} famílias. No TONE3000 procure, por exemplo, "${miss[0]}" e prefira capturas "amp" (só amp): o ToneCraft escolhe a caixa ou IR que mais se aproxima.`}));
+  $('recs').replaceChildren(box)}
+{const st2=sltable;sltable=function(k){st2(k);if(k==='nams')recsdraw()}}
+/* TONE3000 */
+let T3={tab:'favorited'};
+const GEARL={amp:'Amp','amp-cab':'Amp + Cab',cab:'Caixa',pedal:'Pedal',outboard:'Outboard',space:'Ambiente',experimental:'Experimental'};
+async function t3load(){try{T3.st=await post('t3k/status')}catch(e){T3.st={error:e.message}}t3draw();if(T3.st.connected)t3list(T3.tab)}
+function t3open(kind){post('t3k/start',{kind}).then(r=>{const w=window.open(r.url,'t3k','width=560,height=820');if(!w)location.href=r.url}).catch(e=>say(e.message,1))}
+function t3draw(){const st=T3.st||{},mode=location.hash==='#ir'?'ir':'nam',box=$('t3k');box.replaceChildren();
+  if(!st.configured){box.append(el('div',{className:'splash'},el('p',{style:'margin-top:0',textContent:'Baixe NAM e IR do TONE3000 direto aqui: escolha no catálogo, o ToneCraft baixa só o que a Ampero carrega (NAM A2 e IR) e você envia para um slot vazio.'}),
+    el('p',{className:'hint',textContent:'Falta uma coisa: a chave pública do TONE3000 (grátis). Crie em tone3000.com → Settings → API Keys e cole em Configurações.'}),el('button',{className:'pri',textContent:'Abrir Configurações',onclick:()=>tab('config')})));return}
+  if(!st.connected){box.append(el('div',{className:'splash'},el('p',{style:'margin-top:0',textContent:'O ToneCraft tem integração com o TONE3000 para dar acesso a uma enorme biblioteca de capturas Neural Amp Modeler (NAM) e IRs de equipamentos analógicos reais, criadas por uma comunidade global de músicos.'}),
+    ...(st.error?[el('p',{className:'hint',style:'color:var(--warn)',textContent:st.error})]:[]),el('button',{className:'pri',textContent:'Continuar',onclick:()=>t3open(mode)})));return}
+  const tabs=[['favorited','Favoritos'],['downloaded','Baixados'],['created','Criados'],['trending','Em alta'],['latest','Recentes']];
+  box.append(el('div',{className:'who'},...(st.avatar?[el('img',{src:st.avatar,alt:''})]:[]),el('b',{textContent:'@'+st.user}),el('span',{style:'flex:1'}),
+      el('button',{className:'pri',textContent:mode==='ir'?'Procurar IR no TONE3000':'Procurar NAM no TONE3000',onclick:()=>t3open(mode)}),el('button',{textContent:'Desconectar',onclick:async()=>{await post('t3k/disconnect');t3load()}})),
+    el('div',{className:'tabs'},...tabs.map(([k,l])=>el('button',{className:T3.tab===k?'on':'',textContent:l,onclick:()=>{T3.tab=k;t3draw();t3list(k)}}))),el('div',{className:'tgrid',id:'tgrid',textContent:'Carregando…'}),
+    el('p',{className:'t3kbrand',textContent:'Tons do TONE3000 · tone3000.com · créditos aos criadores de cada captura'}))}
+async function t3list(k){const mode=location.hash==='#ir'?'ir':'nam';try{const r=await post('t3k/list',{which:k,gear:k==='trending'?(mode==='ir'?'cab':'amp'):null});
+  const ts=r.tones.filter(t=>mode==='ir'?t.format==='ir':t.format==='nam');$('tgrid')?.replaceChildren(...ts.map(tcard),...(ts.length?[]:[el('p',{className:'hint',textContent:'Nada aqui ainda. Use "Procurar" para escolher no catálogo completo.'})]))}
+  catch(e){$('tgrid')&&($('tgrid').textContent=e.message)}}
+function tcard(t){return el('div',{className:'tcard'},el('div',{className:'img',style:t.image?`background-image:url("${encodeURI(t.image)}")`:''}),
+  el('div',{className:'body'},el('b',{textContent:t.title}),el('div',{className:'tags'},el('span',{textContent:GEARL[t.gear]||t.gear}),el('span',{textContent:(t.format||'').toUpperCase()}),...(t.format==='nam'?[el('span',{textContent:`${t.a2||0} A2`})]:[])),
+    el('div',{className:'by'},...(t.avatar?[el('img',{src:t.avatar,alt:''})]:[]),'@'+(t.user||'?'))),
+  el('div',{className:'act'},el('button',{className:'pri',textContent:'Baixar',disabled:t.format==='nam'&&!t.a2,title:t.format==='nam'&&!t.a2?'sem modelo A2: a Ampero não carrega':'',onclick:()=>t3get(t.id)}),el('a',{href:t.url,target:'_blank',rel:'noopener',textContent:'ver no TONE3000',style:'align-self:center;font-size:12px;color:var(--mut)'})))}
+async function t3get(id){say('Baixando do TONE3000…');try{const r=await post('t3k/download',{tone_id:id});SF=null;await slload();
+  const kind=r.files[0]?.endsWith('.wav')?'irs':'nams';$('slkind').value=kind;slfill();const rel=r.files[0].split('/nams_irs/')[1];if(rel){$('slfile').value=rel;slpick()}
+  say(`${r.tone.title}: ${r.files.length} arquivo(s) baixado(s) em nams_irs/tone3000. Escolha um slot vazio e clique em Enviar.`);$('slsend').scrollIntoView({block:'center',behavior:'smooth'})}catch(e){say(e.message,1)}}
+let t3seen=0;es.addEventListener('message',()=>{const t=S.t3k;if(!t||t.at===t3seen)return;t3seen=t.at;if(t.error)return say(t.error,1);t3load();if(t.tone_id)t3get(t.tone_id)});
+for(const b of document.querySelectorAll('#side button'))if(b.dataset.tab==='nam'||b.dataset.tab==='ir')b.addEventListener('click',()=>{t3load();recsdraw()});
+if(['#nam','#ir'].includes(location.hash))t3load();
+/* backup completo */
+$('fullbk').onclick=()=>{if(confirm('Fazer o backup completo da Ampero agora?\n\nSalva os 300 patches (lê um por um: leva uns 3 min), as listas de NAM, IR e Sound Clone, as configurações globais e os arquivos do ToneCraft em backups/completo-<data>.\n\nLer um patch seleciona ele na pedaleira: edições não salvas se perdem. No fim ela volta ao patch atual. Não toque na pedaleira durante o backup.'))go('pedal/fullbackup')};
+es.addEventListener('message',()=>{$('fullbk').disabled=S.rec!=='idle'||!!S.job});
+/* abre na tela do endereco so depois de tudo definido (antes quebrava ao abrir direto em #nam/#ir) */
+tab(location.hash.slice(1)||'musica');
 </script>
 </body>
 </html>

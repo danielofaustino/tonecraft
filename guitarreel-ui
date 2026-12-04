@@ -427,7 +427,7 @@ def pedal_checks():
 
 def settings():
     c = gr.cfg()
-    return {"config": {k: c[k] for k in ("camera", "size", "lufs", "preset", "rtl_ms", "video_offset_ms", "gain_backing_db")},
+    return {"config": {**{k: c[k] for k in ("camera", "size", "lufs", "preset", "rtl_ms", "video_offset_ms", "gain_backing_db")}, "t3k_client_id": c.get("t3k_client_id", "")},
             "cameras": cameras(), "sizes": SIZES, "presets": PRESETS, "pedal": pedal_checks()}
 
 
@@ -445,6 +445,10 @@ def save_settings(b):
         c["preset"] = b["preset"]
     if "lufs" in b: c["lufs"] = round(num(b["lufs"], -23, -9, "volume do video"), 1)
     if "gain_backing_db" in b: c["gain_backing_db"] = round(num(b["gain_backing_db"], -20, 6, "backing"), 1)
+    if "t3k_client_id" in b:
+        k = str(b["t3k_client_id"] or "").strip()
+        if k and not re.fullmatch(r"t3k_pub_[A-Za-z0-9_-]{8,}", k): raise Fail("a chave publica do TONE3000 comeca com t3k_pub_ (nunca use a t3k_cs_)")
+        c["t3k_client_id"] = k
     tmp = gr.CONFIG.with_suffix(".tmp"); tmp.write_text(json.dumps(c, indent=1)); tmp.replace(gr.CONFIG)
     if ("camera" in b or "size" in b) and STATE["rec"] == "idle": CAM.release()     # a previa volta com a camera nova
     return settings()
@@ -594,6 +598,24 @@ def api(path, b):
         bump(audition=None)
         job("Voltando ao patch de antes", [ROOT / "guitartone", "audition", "--stop"], cancellable=False, quiet=False)
     elif path == "settings": return settings()
+    elif path.startswith("t3k/"):
+        import tone3000 as T
+        cid = gr.cfg().get("t3k_client_id")
+        try:
+            if path == "t3k/status": return T.status(cid)
+            if path == "t3k/start":
+                k = b.get("kind") if b.get("kind") in ("nam", "ir") else None
+                return {"url": T.authorize_url(cid, f"http://127.0.0.1:{PORT}/t3k/callback", k)}
+            if path == "t3k/list": return {"tones": T.listing(cid, b.get("which"), b.get("gear") if b.get("gear") in ("amp", "amp-cab", "cab") else None)}
+            if path == "t3k/download":
+                r = T.download(cid, int(num(b.get("tone_id"), 1, 10**12, "tom")), LIBDIR / "tone3000")
+                bump(t3k=None); return r
+            if path == "t3k/disconnect": T.disconnect(); return {"ok": True}
+        except T.T3KError as e:
+            raise Fail(str(e))
+        raise Fail("rota desconhecida")
+    elif path == "pedal/fullbackup":
+        job("Backup completo da pedaleira (~3 min)", [ROOT / "guitartone", "full-backup"], lambda o: {"backup_done": o.strip().splitlines()[-1]}, cancellable=False, quiet=False)
     elif path == "settings/save":
         if STATE["rec"] != "idle": raise Fail("gravando: espere terminar")
         return save_settings(b)
@@ -655,6 +677,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/":
                 return self.send(200, (ROOT / "ui/index.html").read_bytes(), "text/html; charset=utf-8", Set_Cookie=f"gr={TOKEN}; HttpOnly; SameSite=Strict; Path=/",
                                  X_Frame_Options="DENY", Referrer_Policy="strict-origin-when-cross-origin")
+            if u.path == "/t3k/callback": return self.t3k_callback(parse_qs(u.query))     # protegido pelo state do PKCE
             if not self.ok_cookie(): return self.send(403)
             if u.path == "/preview":
                 self.close_connection = True
@@ -673,6 +696,18 @@ class H(BaseHTTPRequestHandler):
             self.send(404)
         except (BrokenPipeError, ConnectionResetError): self.close_connection = True
         except Fail as e: self.send(404, json.dumps({"error": str(e)}).encode())
+
+    def t3k_callback(self, q):
+        import tone3000 as T
+        p = {k: v[0] for k, v in q.items()}
+        try:
+            r = T.callback(gr.cfg().get("t3k_client_id"), p)
+            bump(t3k={**r, "at": time.time()})
+            msg = "Pronto! Pode fechar esta janela e voltar ao ToneCraft." + (" Baixando o tom escolhido..." if r.get("tone_id") else "")
+        except T.T3KError as e:
+            bump(t3k={"error": str(e), "at": time.time()}); msg = f"Nao deu certo: {e}"
+        html = f"<!doctype html><meta charset=utf-8><title>ToneCraft</title><body style='font:16px sans-serif;background:#131110;color:#efe6d8;padding:40px'><h2>ToneCraft + TONE3000</h2><p>{msg}</p><script>setTimeout(()=>window.close(),1500)</script>"
+        return self.send(200, html.encode(), "text/html; charset=utf-8")
 
     def events(self):
         self.close_connection = True
