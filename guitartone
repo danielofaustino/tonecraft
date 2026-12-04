@@ -574,12 +574,12 @@ def push(plan, clear=False):
     amp_scene1("powers", 1, *[int(s in blocks) for s in range(12)])
 
 
-def free_slot():
+def free_slot(exclude=()):
     """Ultimo slot vazio de verdade (conteudo), entre os que nunca receberam gravacao."""
     used = {x.name.rsplit("-", 2)[0] for x in BACKUPS.glob("A*-*.bin")}
     for f in sorted(BACKUPS.glob("*/resumo.json"), reverse=True)[:1]:
         for lab in reversed(json.loads(f.read_text())["vazios"]):
-            if lab not in used and is_blank(read_patch(lab)): return lab
+            if lab not in used and lab not in exclude and is_blank(read_patch(lab)): return lab
     die("nenhum slot vazio conhecido: rode `guitartone backup`")
 
 
@@ -599,7 +599,7 @@ def cmd_audition(o):
         start, slot = st["start"], st["slot"]
         read_patch(slot)                        # recarrega: descarta o buffer anterior
     else:
-        start = current_label(); slot = free_slot()
+        start = current_label(); slot = free_slot(exclude=(start,))      # o patch atual nunca vira o de teste
     if amp("input-source").strip() != "input": amp("input-source", "input")
     push(plan, clear=True)
     AUDITION.write_text(json.dumps({"slot": slot, "start": start, "plan": str(o.plan)}))

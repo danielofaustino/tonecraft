@@ -203,7 +203,7 @@ label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:va
   <div id="plan" style="margin-top:10px;overflow-x:auto"></div>
   <h2>Ouvir e ajustar</h2>
   <p class="hint">Monta o timbre num slot vazio da Ampero <b>sem salvar</b>: toque a guitarra e ouça. Cada ajuste abaixo muda o som na hora. Se trocar de patch na pedaleira, o teste se perde (o que você ajustou aqui fica guardado). Ao terminar, use Gravar o patch.</p>
-  <p class="row"><button class="pri" id="listen">Ouvir na pedaleira</button><span id="lstate" class="mut"></span></p>
+  <p class="row"><button class="pri" id="tlisten">Ouvir na pedaleira</button><span id="lstate" class="mut"></span></p>
   <div class="chain" id="chain" aria-label="Corrente de efeitos"></div>
   <div id="ed"></div>
   <div class="row" style="margin-top:12px"><select id="addc" aria-label="Tipo de efeito"></select><button id="add">Adicionar efeito…</button></div>
@@ -336,7 +336,7 @@ es.onmessage=async e=>{S=JSON.parse(e.data);meter(S.levels||{});
   const r=S.rec,run=r!=='idle';$('count').hidden=r!=='countdown';$('count').textContent=S.value;$('badge').hidden=r!=='recording';$('badge').textContent='REC '+(typeof S.value==='number'?mmss(S.value):'');
   $('badge').title=typeof S.value==='string'?S.value:'';
   $('rec').textContent={idle:'Gravar',preparing:'Preparando…',countdown:'Cancelar',recording:'Parar',finishing:'Salvando…'}[r]||r;$('rec').className=run?'stop':'';$('rec').disabled=r==='preparing'||r==='finishing'||!!S.job;
-  for(const b of['prev','render','stems','cal','analyze','write','cabs','match','search','listen','add'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs){$('match').disabled=true;$('search').disabled=true}
+  for(const b of['prev','render','stems','cal','analyze','write','cabs','match','search','tlisten','add'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs){$('match').disabled=true;$('search').disabled=true}
   lstate();$('cancel').hidden=!(S.job&&S.cancellable);$('paused').hidden=!S.paused;if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');
   if(S.rev!==rev){const first=rev<0;rev=S.rev;
     const fresh=seenJid!==null&&S.jid!==seenJid;seenJid=S.jid;if(!fresh&&!S.job){S.job_error=null;S.job_result=null}
@@ -412,8 +412,8 @@ function draw2(){if(!ed||!CAT)return;
   $('add').disabled=ed.length>=12||!!S.job}
 $('add').onclick=()=>{if(!ed)return;if(ed.length>=12)return say('A Ampero tem 12 slots.',1);const c=$('addc').value;picker(c,null,n=>{ed.push({category:c,model:n,knobs:[]});draw2();persist(true)})};
 $('search').onclick=()=>{const b=$('search');if(!b.dataset.arm){b.dataset.arm=1;const t=b.textContent;b.textContent='Vai assumir a pedaleira ~4 min. Clique de novo';setTimeout(()=>{delete b.dataset.arm;b.textContent=t},6000);return}delete b.dataset.arm;b.textContent='Amp, ganho, caixa e EQ (~4 min)';go('tone/search',{tone:$('tone').value,take:$('mtake').value,amps:$('samps').value.split(',')})};
-$('listen').onclick=async()=>{if(listening())return go('tone/stop');if(!ed)return;clearTimeout(saveT);go('tone/listen',{tone:edTone,blocks:ed})};
-function lstate(){const l=listening();$('listen').textContent=l?'Parar de ouvir':'Ouvir na pedaleira';$('listen').className=l?'':'pri';$('lstate').textContent=l?`Tocando no ${S.audition.slot}, sem salvar. Ajuste à vontade.`:''}
+$('tlisten').onclick=async()=>{if(listening())return go('tone/stop');if(!ed)return;clearTimeout(saveT);go('tone/listen',{tone:edTone,blocks:ed})};
+function lstate(){const l=listening();$('tlisten').textContent=l?'Parar de ouvir':'Ouvir na pedaleira';$('tlisten').className=l?'':'pri';$('lstate').textContent=l?`Tocando no ${S.audition.slot}, sem salvar. Ajuste à vontade.`:''}
 function mres(m){$('mres').replaceChildren();if(!m)return;const n={cab:'Melhor caixa de fábrica + EQ',ir:'Melhor IR + EQ',antes:'Como estava'};
   $('mres').append(el('table',{},el('tr',{},...['','Modelo','Distância medida'].map(h=>el('th',{textContent:h}))),...['antes','cab','ir'].filter(k=>m.real[k]).map(k=>el('tr',{},el('td',{textContent:n[k]}),el('td',{textContent:m.real[k].label}),el('td',{textContent:m.real[k].measured.toFixed(1)+' dB'})))),
   el('p',{className:'hint',textContent:(m.tie?'Caixa e IR empatam. ':'')+`Menor é mais parecido. A própria gravação varia ${m.repeatability.toFixed(1)} dB entre as metades, então diferenças menores que isso não significam nada. Compara só o equilíbrio de frequências, de 100 Hz a 6 kHz.`}))}
