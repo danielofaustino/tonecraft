@@ -547,17 +547,26 @@ def cmd_search(o):
 AUDITION = ROOT / ".audition.json"
 
 
+def amp_scene1(*args):
+    """Edicao: o firmware so aceita na cena 1 (fora dela o CLI recusa com codigo 4). Volta a cena 1 e tenta de novo."""
+    for i in range(3):
+        try: return amp(*args)
+        except SystemExit as e:
+            if "codigo 4" not in str(e) or i == 2: raise
+            amp("scene", 1); time.sleep(.4)
+
+
 def push(plan, clear=False):
     """Monta o plano no BUFFER do patch selecionado (nao salva)."""
     blocks = {b["slot"]: b for b in plan["blocks"]}
-    amp("scene", 1)
-    for s, b in blocks.items(): amp("model", s, b["category"], b["model"])
+    amp("scene", 1); time.sleep(.4)
+    for s, b in blocks.items(): amp_scene1("model", s, b["category"], b["model"])
     if clear:
         for s in range(12):
-            if s not in blocks: amp("model", s, "none")
+            if s not in blocks: amp_scene1("model", s, "none")
     for s, b in blocks.items():
-        for k in b["knobs"]: amp("param", s, k["index"], f"{k['value']:g}")
-    amp("powers", 1, *[int(s in blocks) for s in range(12)])
+        for k in b["knobs"]: amp_scene1("param", s, k["index"], f"{k['value']:g}")
+    amp_scene1("powers", 1, *[int(s in blocks) for s in range(12)])
 
 
 def free_slot():
