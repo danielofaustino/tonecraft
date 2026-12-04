@@ -180,6 +180,38 @@ aside{background:linear-gradient(180deg,#16120f,#0e0c0a);border-left-color:#2c26
 .gtypes button{display:grid;justify-items:center;gap:6px;padding:10px 6px;border-radius:12px;background:linear-gradient(180deg,#201c18,#181512);font-size:12px}
 .gtypes button.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
 .gtypes small{color:var(--mut);font-size:11px;line-height:1.25}
+/* transporte com visor LCD */
+.transport{position:sticky;top:-22px;z-index:4;display:flex;align-items:center;gap:14px;margin:-22px -34px 18px;padding:10px 34px;background:linear-gradient(180deg,#2a2521,#1c1916);border-bottom:1px solid #0b0806;box-shadow:0 6px 18px rgb(0 0 0/.35)}
+.lcd{flex:1 1 auto;display:flex;gap:0;align-items:stretch;border-radius:9px;overflow:hidden;background:linear-gradient(180deg,#d9e2c4,#c3ceaa);box-shadow:inset 0 2px 6px rgb(0 0 0/.45),0 1px 0 rgb(255 255 255/.06);color:#1f2a17;font-variant-numeric:tabular-nums;max-width:760px}
+.lcd div{padding:5px 14px;border-right:1px solid rgb(31 42 23/.18);min-width:0}
+.lcd div:last-child{border-right:0}
+.lcd small{display:block;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;opacity:.7}
+.lcd b{display:block;font:700 16px/1.25 var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbtn{width:42px;height:42px;border-radius:50%;padding:0;display:grid;place-items:center;font-size:18px;background:radial-gradient(circle at 35% 30%,#4a423a,#1f1a16);border:1px solid #0b0806;box-shadow:0 2px 6px rgb(0 0 0/.5),inset 0 1px 0 rgb(255 255 255/.08)}
+.tbtn.rec{color:#ff5a4f}.tbtn.rec.on{background:radial-gradient(circle at 35% 30%,#ff7a6f,#b4261d);color:#fff;box-shadow:0 0 14px #e5483e}
+.tbtn.listen.on{color:var(--acc);box-shadow:0 0 12px rgb(242 165 65/.6)}
+/* knobs giratorios */
+.knob{display:inline-grid;place-items:center;cursor:ns-resize;touch-action:none;user-select:none;width:46px;height:46px}
+.knob svg{width:46px;height:46px;filter:drop-shadow(0 2px 3px rgb(0 0 0/.55))}
+.kn{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px 8px}
+.kn label{grid-template-columns:1fr;justify-items:center;text-align:center;gap:2px;font-size:11.5px}
+.kn label input[type=range]{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.kn label span{max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kn output{text-align:center}
+/* corrente como pedalboard */
+.chain{background:repeating-linear-gradient(0deg,#141210 0 6px,#191613 6px 7px);border:1px solid #2e2823;border-radius:12px;padding:16px 14px;gap:8px;box-shadow:inset 0 2px 10px rgb(0 0 0/.6)}
+.chain button{background:linear-gradient(180deg,#2a2521,#1e1a17);border:1px solid #3a332c;border-radius:10px;padding:8px 6px 6px;max-width:86px;min-width:72px;box-shadow:0 3px 8px rgb(0 0 0/.5);position:relative}
+.chain button::before{content:"";position:absolute;top:5px;right:6px;width:6px;height:6px;border-radius:50%;background:#e5483e;box-shadow:0 0 6px #e5483e}
+.chain button:hover{border-color:var(--acc)}
+.chain .arr{color:#6a5e52}
+.blk{border-radius:12px;box-shadow:0 4px 12px rgb(0 0 0/.3)}
+/* faixas do Finalizar */
+.lanes{display:grid;grid-template-columns:110px minmax(0,1fr);border:1px solid #2e2823;border-radius:10px;overflow:hidden;margin-top:12px;background:#100e0c}
+.lanes .lh{display:grid;grid-template-rows:1fr 1fr;border-right:1px solid #2e2823}
+.lanes .lh span{display:flex;align-items:center;gap:8px;padding:0 12px;font-size:13px;border-bottom:1px solid #2e2823;background:linear-gradient(90deg,#221d19,#1b1714)}
+.lanes .lh span:last-child{border-bottom:0}
+.lanes .lh i{width:10px;height:10px;border-radius:3px}
+.lanes canvas{border-radius:0;margin:0!important}
 @media(max-width:900px){body,body.stage-on{display:block}#side{height:auto}}
 </style>
 </head>
@@ -203,6 +235,8 @@ aside{background:linear-gradient(180deg,#16120f,#0e0c0a);border-left-color:#2c26
   <div class="foot"><i id="pdot"></i><span id="pstat">pedaleira: ?</span></div>
 </nav>
 <main>
+<div class="transport"><button class="tbtn rec" id="trec" title="Gravar (vai para o passo Gravar)" aria-label="Gravar">●</button><button class="tbtn listen" id="tlis" title="Ouvir o timbre na pedaleira" aria-label="Ouvir na pedaleira">♪</button>
+  <div class="lcd" aria-live="polite"><div><small>Passo</small><b id="lstep">—</b></div><div><small>Tempo</small><b id="ltime">00:00</b></div><div><small>BPM</small><b id="lbpm">—</b></div><div style="flex:1"><small>Timbre</small><b id="ltone">—</b></div><div><small>Ampero</small><b id="lamp">—</b></div></div></div>
 <header class="pagehead"><div><div class="kick" id="pkick"></div><h1 id="ptitle">Música</h1><p class="hint" id="psub"></p></div></header>
 
 <section id="musica">
@@ -240,7 +274,7 @@ aside{background:linear-gradient(180deg,#16120f,#0e0c0a);border-left-color:#2c26
 
 <section id="final" hidden>
   <div class="row"><select id="take" class="grow" aria-label="Take"></select></div>
-  <canvas id="wave" width="1200" height="240" style="margin-top:12px"></canvas>
+  <div class="lanes"><div class="lh"><span><i style="background:var(--acc)"></i>Guitarra</span><span><i style="background:#6b7683"></i>Backing</span></div><canvas id="wave" width="1200" height="240"></canvas></div>
   <p class="hint"><span class="key" style="background:var(--acc)"></span>guitarra &nbsp; <span class="key" style="background:#6b7683"></span>backing</p>
   <div class="form">
     <label for="st">Início</label><input type="range" id="st" min="0" step=".1"><output></output>
@@ -493,7 +527,7 @@ es.onerror=()=>es.readyState===2?setTimeout(()=>location.reload(),2000):say('Sem
 async function loadWave(){const t=$('take').value;if(wv?.t!==t)mixstop();if(!t){wv=null;draw();return}if(wv?.t===t){draw();return}try{wv=await post('wave',{take:t});wv.t=t;for(const i of['st','en'])$(i).max=wv.seconds;$('st').value=wv.start;$('en').value=wv.seconds;lab('st');lab('en');draw();$('clipw').hidden=!(wv.clip>.01);$('clipw').textContent=`A guitarra deste take estourou na gravação (${wv.clip.toFixed(1)}% do tempo). Baixar o volume equilibra a mixagem, mas não tira essa distorção. Para os próximos, na Ampero: Global › USB Audio › REC LEVEL 1/2, comece em -12 dB até o medidor ficar abaixo de -6 dB.`}catch(e){say(e.message,1)}}
 function draw(){const c=$('wave'),x=c.getContext('2d'),W=c.width,H=c.height;x.clearRect(0,0,W,H);if(!wv)return;const n=wv.guitar.length;
   const row=(a,y,col)=>{x.fillStyle=col;a.forEach((v,i)=>{const h=Math.max(1,v**.6*H/2*.95);x.fillRect(i*W/n,y-h/2,Math.max(1,W/n-.4),h)})};
-  row(wv.guitar,H*.25,'#8fd3c1');row(wv.backing,H*.75,'#6b7683');x.fillStyle='rgb(16 18 20/.75)';const a=$('st').value/wv.seconds*W,z=$('en').value/wv.seconds*W;x.fillRect(0,0,a,H);x.fillRect(z,0,W-z,H)}
+  row(wv.guitar,H*.25,'#f2a541');row(wv.backing,H*.75,'#6b7683');x.fillStyle='rgb(16 18 20/.75)';const a=$('st').value/wv.seconds*W,z=$('en').value/wv.seconds*W;x.fillRect(0,0,a,H);x.fillRect(z,0,W-z,H)}
 let ac,mx=null;const lin=d=>10**(d/20);
 function mixgain(){if(!mx)return;const t=ac.currentTime+.02;mx.g.gain.setTargetAtTime(lin(wv.base_g+ +$('g').value-6),t,.02);mx.b.gain.setTargetAtTime($('solo').checked?0:lin(wv.base_b+ +$('b').value-6),t,.02)}
 function mixstop(){if(mx){for(const s of mx.s)try{s.stop()}catch{}mx=null}$('mix').textContent='Ouvir mixagem'}
@@ -667,6 +701,33 @@ es.addEventListener('message',()=>{for(const b of['pread','pbackup','iread'])$(b
   const o=S.job_result?.out;if(!o||S.job||S.jid===es._seen)return;es._seen=S.jid;
   if(o.patches){PT=o.patches;cat().then(pdraw);pstat(PT.live)}else if(o.info){idraw(o.info);pstat(!!o.info.firmware)}else if(o.slots){pstat(true)}else if(o.backup_done){say(o.backup_done);go('patches/list')}});
 function pstat(on){$('pdot').className=on?'on':'';$('pstat').textContent='pedaleira: '+(on?'conectada':'não encontrada')}
+
+/* ===== knobs giratorios (arrastar para cima/baixo, roda do mouse, duplo clique volta ao padrao) ===== */
+function knobSVG(f){const a0=-135,a=a0+270*f,r=17,c=23,pt=d=>[c+r*Math.sin(d*Math.PI/180),c-r*Math.cos(d*Math.PI/180)];const[x0,y0]=pt(a0),[x1,y1]=pt(a);
+  return `<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" fill="#0c0a09"/><path d="M${x0} ${y0} A${r} ${r} 0 1 1 ${pt(135)[0]} ${pt(135)[1]}" stroke="#3a332c" stroke-width="3" fill="none" stroke-linecap="round"/>`+
+    (f>0?`<path d="M${x0} ${y0} A${r} ${r} 0 ${270*f>180?1:0} 1 ${x1} ${y1}" stroke="#f2a541" stroke-width="3" fill="none" stroke-linecap="round"/>`:'')+
+    `<circle cx="23" cy="23" r="13" fill="url(#kg)"/><defs><radialGradient id="kg" cx=".35" cy=".3"><stop offset="0" stop-color="#5a5048"/><stop offset="1" stop-color="#1c1714"/></radialGradient></defs>`+
+    `<line x1="23" y1="23" x2="${23+11*Math.sin(a*Math.PI/180)}" y2="${23-11*Math.cos(a*Math.PI/180)}" stroke="#fbecd2" stroke-width="2.2" stroke-linecap="round"/></svg>`}
+function knobify(root){for(const inp of root.querySelectorAll('.kn input[type=range]')){if(inp._knob)continue;const k=el('div',{className:'knob',tabIndex:0,role:'slider'});inp._knob=k;inp.before(k);
+  const lo=+inp.min,hi=+inp.max,st=+inp.step||1,def=+inp.value;const paint=()=>{const f=(inp.value-lo)/(hi-lo||1);k.innerHTML=knobSVG(Math.max(0,Math.min(1,f)));k.setAttribute('aria-valuenow',inp.value)};
+  const set=v=>{v=Math.max(lo,Math.min(hi,Math.round(v/st)*st));if(+inp.value===v)return;inp.value=v;paint();inp.dispatchEvent(new Event('input',{bubbles:true}))};
+  k.onpointerdown=e=>{k.setPointerCapture(e.pointerId);const y=e.clientY,v0=+inp.value;k.onpointermove=m=>set(v0+(y-m.clientY)*(hi-lo)/160*(m.shiftKey?.2:1));k.onpointerup=()=>k.onpointermove=null};
+  k.onwheel=e=>{e.preventDefault();set(+inp.value-Math.sign(e.deltaY)*Math.max(st,(hi-lo)/50))};k.ondblclick=()=>set(def);
+  k.onkeydown=e=>{const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(d){e.preventDefault();set(+inp.value+d*Math.max(st,(hi-lo)/50))}};paint()}}
+{const d2=draw2;draw2=function(){d2();knobify($('ed'))}}
+{const r0=refresh;refresh=async function(...a){const x=await r0(...a);if(!$('timbre').hidden)edload();steps();return x}}
+if(!$('timbre').hidden&&lib.tones.length)edload();
+/* transporte */
+const STEPN={musica:'1 MÚSICA',timbre:'2 TIMBRE',gravar:'3 GRAVAR',final:'4 FINALIZAR'};
+function lcd(){const n=location.hash.slice(1)||'musica';$('lstep').textContent=STEPN[n]||(PAGE[n]?.[1]||'').toUpperCase();
+  $('lbpm').textContent=+$('bpm').value?(+$('bpm').value).toFixed(1):'—';$('ltone').textContent=($('tone').value||'—').replaceAll('_',' ');
+  $('ltime').textContent=S.rec==='recording'&&typeof S.value==='number'?mmss(S.value):S.rec==='countdown'?'-'+S.value:'00:00';
+  $('lamp').textContent=S.audition?`teste ${S.audition.slot}`:($('pdot').className==='on'?'conectada':'—');
+  $('trec').classList.toggle('on',S.rec==='recording'||S.rec==='countdown');$('tlis').classList.toggle('on',!!listening())}
+es.addEventListener('message',lcd);for(const i of['bpm','tone'])$(i).addEventListener('input',lcd);addEventListener('hashchange',lcd);
+$('trec').onclick=()=>{if((location.hash.slice(1))!=='gravar'&&S.rec==='idle'){tab('gravar');return say('Confira backing, contagem e câmera; depois aperte ● de novo para gravar.')}$('rec').click()};
+$('tlis').onclick=()=>{if(location.hash.slice(1)!=='timbre')tab('timbre');if(ed)$('tlisten').click();else say('Escolha um plano de timbre primeiro.',1)};
+for(const b of document.querySelectorAll('#side button'))b.addEventListener('click',lcd);lcd();
 </script>
 </body>
 </html>
