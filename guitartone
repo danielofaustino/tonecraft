@@ -1005,7 +1005,16 @@ def cmd_full_backup(_):
     (d / "globais.json").write_text(json.dumps(glob_pages, indent=1))
     loc = pedal.local()
     lib = loc.get("nam_library", {})
-    origem = {"nams": {k: next((v["file"] for n, v in lib.items() if v.get("slot_name") == name.strip() or n == name.strip()), None) for k, name in inv["nams"].items()}}
+    def source(name):
+        """Arquivo(s) local(is) e, se veio do TONE3000, o id do tom: com isso um restaurar baixa de novo o mesmo arquivo."""
+        files = [v["file"] for n, v in lib.items() if v.get("slot_name") == name.strip() or n == name.strip()]
+        out = []
+        for f in files:
+            meta = Path(f).parent / "tone3000.json"
+            t = json.loads(meta.read_text()) if meta.exists() else {}
+            out.append({"file": f, "tone3000_id": t.get("id"), "tone3000_url": t.get("url"), "title": t.get("title"), "creator": t.get("user")})
+        return out
+    origem = {"nams": {k: source(name) for k, name in inv["nams"].items()}, "irs": {k: source(name) for k, name in inv["irs"].items()}}
     (d / "origem_nam_ir.json").write_text(json.dumps(origem, indent=1, ensure_ascii=False))
     for f in ("pedal.json", "cabs.json", "nams.json", "config.json", "guitars.json"):
         if (ROOT / f).exists(): shutil.copy2(ROOT / f, d / f)
