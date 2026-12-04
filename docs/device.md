@@ -66,6 +66,12 @@ Their audio files are **not** something we copy out or ship:
 | Chain order we generate: Comp -> Drive -> Amp/NAM -> Cab/IR -> EQ -> Mod -> Delay -> Reverb | design |
 | Two strategies: **blocks** (Hotone amp + cab) and **nam** (NAM A2 + cab/IR + Ampero FX) | design |
 
+## Phone app and USB at the same time
+
+Measured 2026-12-03: after importing NAMs with the phone app, the unit stayed in "Previewing patch playback" and a USB
+`load` did not clear it; the reamp level came back ~32 dB low while it lasted. Close the app or turn off the phone's
+Bluetooth before using `guitartone` (cabs, match, search, uploads).
+
 ## MIDI
 
 USB MIDI, 3.5 mm TRS and BT MIDI exist; PC/CC are documented. Parameter-level CC/SysEx is **not** documented by Hotone.
