@@ -454,3 +454,54 @@ def compare_nams(gt, gr, slots, di=None):
                 out[s] = {"level_db": round(lv, 2), "char": [round(float(v), 2) for v in character(y, RATE)], "ltas": ltas(y, RATE)}
                 print(f"{100*len(out)//len(slots):3d}%|#| {len(out)}/{len(slots)} [00:00<00:00, NAM Slot {s}]", file=sys.stderr, flush=True)
     return out
+
+
+# ---------- perfil dos NAM (medido uma vez, como as caixas) ----------
+NAMS = ROOT / "nams.json"
+NAM_GAINS = (-6.0, 0.0, 6.0)        # Input do bloco NAM em dB
+
+
+def profile_nams(gt, gr, slots, gains=NAM_GAINS, di=None):
+    """Cada NAM Slot x cada Input: nivel, caracter (crista, variacao) e espectro. So o bloco NAM, buffer de um patch vazio."""
+    di = synth_di(4.0) if di is None else di
+    n = len(slots) * len(gains)
+    loop = np.tile(di * 10**(-USB_GAIN / 20), int((WARM + n * (len(di) / RATE + 1.0) + 20) / (len(di) / RATE)) + 1)
+    out = {}
+    with Rig(gt, gr).session() as rig:
+        with rig.playing(loop) as (raw, play):
+            first = True
+            for s in slots:
+                rig.set_model(0, "NAM", f"NAM Slot {s}"); rig.cmd("param", 0, 1, "0")
+                if first: rig.power((0,))
+                for g in gains:
+                    rig.cmd("param", 0, 0, f"{g:g}")
+                    y = rig.grab(raw, WARM if first else .5, len(di) / RATE); first = False
+                    out.setdefault(s, {})[g] = {"level_db": round(float(20 * np.log10(np.sqrt((y**2).mean()) + 1e-12)), 2),
+                                                "char": [round(float(v), 2) for v in character(y, RATE)],
+                                                "ltas": [round(float(v), 2) for v in ltas(y, RATE)]}
+                    k = sum(len(v) for v in out.values())
+                    print(f"{100*k//n:3d}%|#| {k}/{n} [00:00<00:00, NAM Slot {s} Input {g:+g}]", file=sys.stderr, flush=True)
+    return out
+
+
+AMP_ONLY_MARGIN = .3     # dB de nota: dentro disso, prefere NAM so de amp (caixa/IR sob medida corrige o resto)
+
+
+def rank_nams(ref_ltas, ref_char, profiles, full_rig, cabs):
+    """profiles: {slot: {gain: {ltas, char}}}; full_rig(slot) -> True/False/None. Devolve candidatos ordenados.
+    NAM com caixa: compara direto (+ EQ). So amp: com a melhor caixa medida (+ EQ). Nota = espectro + caracter."""
+    flat = [{"category": "-", "model": "-", "label": "caixa da propria captura", "db": [0.0] * len(GRID)}]
+    out = []
+    for slot, by_gain in profiles.items():
+        fr = full_rig(slot)
+        for g, p in by_gain.items():
+            r = rank(ref_ltas, np.array(p["ltas"]), flat if fr else cabs)[0]
+            d = np.abs(np.array(p["char"]) - ref_char)
+            out.append({"slot": int(slot), "gain": float(g), "full_rig": fr, "cab": None if fr else {k: r[k] for k in ("category", "model", "label")},
+                        "eq": r["eq"], "with_eq": r["with_eq"], "char": p["char"], "total": round(float(r["with_eq"] + W_CHAR @ d), 2)})
+    out.sort(key=lambda c: c["total"])
+    if out and out[0]["full_rig"]:
+        alt = next((c for c in out if not c["full_rig"]), None)
+        if alt and alt["total"] - out[0]["total"] <= AMP_ONLY_MARGIN:
+            out.remove(alt); out.insert(0, {**alt, "preferred_amp_only": True})
+    return out

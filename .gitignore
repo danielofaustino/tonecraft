@@ -26,3 +26,4 @@ pedal.json
 *.pcapng
 nams_irs/
 nam_irs/
+nams.json

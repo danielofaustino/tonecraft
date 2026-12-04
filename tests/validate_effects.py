@@ -147,5 +147,51 @@ check([h["slot"] for h in pedal.nam_matches({1: "Two Rock", 2: "Tweed 5E3 Crnch"
 p = gt.build_plan("t", a)
 check(p["strategy"] == "blocks" and "AMP" in [b["category"] for b in p["blocks"]], "estrategia padrao continua amp Hotone")
 
+# ---------- gate / compressor / reverb / perfil dos NAM (2026-12-03) ----------
+import dynamics as DY
+sys.path.insert(0, str(ROOT / "tests")); import fx_fixtures as FX
+sr = 44100
+# high gain com chiado: notas saturadas + ruido constante a -60 dBFS (relativo ao pico)
+clean_notes = FX.notes(12, seed=9)
+hg = np.tanh(6 * FX.norm(clean_notes)) * .5
+noise = np.random.default_rng(1).normal(0, 10**(-60 / 20), len(hg))
+x = hg + noise
+fl, pl = DY.noise_and_play(x, sr)
+thr = DY.gate_threshold_db(fl, pl)
+y = DY.simulate_gate(x, sr, thr)
+quiet = DY.frame_db(hg, sr) < -70          # trechos sem nota
+red = float(np.mean(DY.frame_db(x, sr)[quiet]) - np.mean(DY.frame_db(y, sr)[quiet]))
+check(red > 20, f"gate: ruido nos silencios cai {red:.1f} dB (limite 20); limiar {thr} dBFS, ruido {fl}, tocando {pl}")
+# decaimento conhecido: uma nota longa (cai 40 dB em ~2.3 s) nao pode encurtar mais de 10%
+k = np.arange(int(3 * sr)) / sr
+note = np.sin(2 * np.pi * 196 * k) * np.exp(-4 * k) * .5 + np.random.default_rng(2).normal(0, 10**(-60 / 20), len(k))
+d0, d1 = DY.decay_time(note, sr, 40), DY.decay_time(DY.simulate_gate(note, sr, thr), sr, 40)
+check(d1 >= .9 * d0, f"gate: nota que cai 40 dB em {d0:.2f} s continua {d1:.2f} s (encurta {100*(1-d1/d0):.0f}%, limite 10%)")
+check(DY.gate_plan("clean", None) is None and DY.gate_plan("drive", {"floor_db": fl, "play_db": pl, "take": "t"})["role"] == "GATE",
+      "gate so em crunch/drive")
+cp = DY.comp_plan("clean", 6.5, 3.0)
+check(cp and cp["role"] == "COMP" and DY.comp_plan("drive", 6.5, 3.0) is None and DY.comp_plan("clean", 11, 9) is None,
+      f"compressor so em limpo comprimido (Sustain {cp and cp['knobs']['Sustain']})")
+blocks = [{"category": "DYN", "role": "GATE"}, {"category": "DYN", "role": "COMP"}, {"category": "NAM"}, {"category": "EQ"},
+          {"category": "MOD"}, {"category": "DLY"}, {"category": "RVB"}, {"category": "FREQ"}, {"category": "FREQ"}]
+kept, dropped = DY.fit_budget(blocks)
+check([DY.role(b) for b in dropped][:2] == ["MOD", "COMP"] and any(DY.role(b) == "GATE" for b in kept),
+      f"DSP apertado: sai {[DY.role(b) for b in dropped]}, gate fica")
+dry = FX.notes(20)
+r0 = gt.find_reverb(FX.norm(dry))[0]
+check(r0 is None or r0 < gt.REVERB_MIN_RT, f"reverb: seco -> {r0}")
+for rt in (.8, 1.5, 2.5):
+    est = gt.find_reverb(FX.norm(FX.reverb(dry, rt)))[0]
+    check(est is not None and abs(est - rt) / rt < .25, f"reverb: RT60 {rt} s estimado {est} s (erro < 25%)")
+# perfil dos NAM: o slot cujo perfil e a propria referencia tem de ganhar
+ref_l = np.array(cabf(42)); ref_c = np.array([9.5, 2.4])
+profiles = {s_: {0.0: {"ltas": list(ref_l + cabf(s_) * (s_ != 7)), "char": list(ref_c + (0 if s_ == 7 else 3))}} for s_ in range(1, 11)}
+rk = R.rank_nams(ref_l, ref_c, profiles, lambda s_: True, [])
+check(rk[0]["slot"] == 7, f"perfil: NAM certo em 1o (slot {rk[0]['slot']}, nota {rk[0]['total']})")
+cabs = [{"category": "CAB", "model": "c1", "label": "c1", "db": [0.0] * len(R.GRID)}]
+mix = {1: {0.0: {"ltas": list(ref_l), "char": list(ref_c)}}, 2: {0.0: {"ltas": list(ref_l + .1), "char": list(ref_c + .2)}}}
+rk = R.rank_nams(ref_l, ref_c, mix, lambda s_: s_ == 1, cabs)
+check(rk[0]["slot"] == 2 and rk[0].get("preferred_amp_only"), "empate: prefere NAM so de amp (IR corrige o resto)")
+
 print(f"\n{'TUDO OK' if not FAIL else f'{len(FAIL)} FALHA(S)'}")
 sys.exit(1 if FAIL else 0)
