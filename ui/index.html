@@ -239,10 +239,11 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
 .unit .bigknob::after{content:"";position:absolute;left:50%;top:6px;width:2px;height:14px;background:#d9d9d6;transform:translateX(-50%)}
 .unit .fsrow{display:flex;justify-content:space-between;align-items:flex-end;margin-top:22px;padding-top:16px;border-top:1px solid #c9c8c2}
 .unit .fs{display:grid;justify-items:center;gap:6px;background:none;border:0;padding:0;color:#2b2b2d}
-.unit .fs i{width:48px;height:48px;clip-path:polygon(29% 0,71% 0,100% 29%,100% 71%,71% 100%,29% 100%,0 71%,0 29%);background:conic-gradient(from 22.5deg,#f8f9fa,#bfc6cc,#f1f3f5,#a3abb2,#eceff1,#b0b8be,#f8f9fa,#a6aeb5,#f8f9fa)}
+.unit .fs i{display:block;width:58px;height:58px}
+.unit .fs svg{width:58px;height:58px;display:block}
 .unit .fs span{font:300 20px/1 var(--sans)}
 .unit .fs small{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#4a4a4c}
-.unit .fs.on i{box-shadow:none;background:conic-gradient(from 22.5deg,#ffe9c7,#f2a541,#fff0d8,#d98a26,#ffe9c7,#e69a35,#fff3e0,#d08624,#ffe9c7)}
+.unit .fs.on .ring{stroke:var(--acc);stroke-width:2}
 .unit .plate{display:inline-block;background:#4a4a4c;color:#f3f2ee;border-radius:8px;padding:6px 14px;font-size:11px;letter-spacing:.12em;text-transform:uppercase}
 @media(max-width:900px){body,body.stage-on{display:block}#side{height:auto}}
 </style>
@@ -843,8 +844,20 @@ function unitdraw(I){const c=I?.counts||{},r=I?.rec_levels||{};$('ufw').textCont
     el('div',{textContent:I?.firmware?`NAM ${c.nams[0]}/${c.nams[1]} · IR ${c.irs[0]}/${c.irs[1]} · Clone ${c.clones[0]}/${c.clones[1]}`:(I?.error||'').replace(/^erro: /,'')}),
     el('div',{textContent:'DSP com 1 NAM: 78% (medido)'}),el('div',{className:'dsp'},el('i',{style:'width:78%'})));
   $('uk1').textContent=`REC 1/2 ${r['1/2']??'—'} dB`;$('uk2').textContent=`REC 7/8 ${r['7/8']??'—'} dB`;$('uk3').textContent='PC '+(CF?.pedal?.pc_volume!=null?Math.round(CF.pedal.pc_volume*100)+'%':'—')}
-$('ufs').replaceChildren(...[1,2,3,4,5].map(n=>el('div',{className:'fs'+(n===1?' on':''),title:`Cena ${n}`},el('i'),el('span',{textContent:n}),el('small',{textContent:'cena '+n}))),
-  el('div',{className:'fs',title:'Banco anterior'},el('i'),el('span',{textContent:'6▾'}),el('small',{textContent:'bank'})),el('div',{className:'fs',title:'Próximo banco'},el('i'),el('span',{textContent:'▴7'}),el('small',{textContent:'bank'})));
+/* footswitch de metal (sem o protetor de cristal): anel fino, porca sextavada, eixo e tampa cromada vistos de cima */
+const FS_SVG=`<svg viewBox="0 0 58 58" aria-hidden="true"><defs>
+  <linearGradient id="fsnut" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f4f2"/><stop offset=".45" stop-color="#9a9b9c"/><stop offset=".7" stop-color="#e2e3e3"/><stop offset="1" stop-color="#6f7072"/></linearGradient>
+  <radialGradient id="fscap" cx=".38" cy=".34" r=".75"><stop offset="0" stop-color="#ffffff"/><stop offset=".35" stop-color="#c9cacb"/><stop offset=".75" stop-color="#8d8e90"/><stop offset="1" stop-color="#5e5f61"/></radialGradient>
+  <radialGradient id="fsbase" cx=".5" cy=".5" r=".5"><stop offset=".7" stop-color="#d8d9da"/><stop offset="1" stop-color="#7d7e80"/></radialGradient></defs>
+  <circle class="ring" cx="29" cy="29" r="27" fill="none" stroke="#2b2b2d" stroke-width="1.2"/>
+  <circle cx="29" cy="29" r="21" fill="url(#fsbase)" stroke="#6d6e70" stroke-width=".8"/>
+  <circle cx="29" cy="29" r="19.5" fill="none" stroke="#3a3b3d" stroke-width="1.6" opacity=".55"/>
+  <polygon points="29,13.5 42.4,21.2 42.4,36.8 29,44.5 15.6,36.8 15.6,21.2" fill="url(#fsnut)" stroke="#5a5b5d" stroke-width=".8"/>
+  <circle cx="29" cy="29" r="10.5" fill="#6f7072" stroke="#4a4b4d" stroke-width=".8"/>
+  <circle cx="30" cy="27.5" r="9.5" fill="url(#fscap)" stroke="#55565a" stroke-width=".9"/>
+  <ellipse cx="27" cy="24.5" rx="4.2" ry="2.2" fill="#fff" opacity=".55" transform="rotate(-25 27 24.5)"/></svg>`;
+const fsw=(n,lab,title,on)=>{const d=el('div',{className:'fs'+(on?' on':''),title});const i=el('i');i.innerHTML=FS_SVG;d.append(i,el('span',{textContent:n}),el('small',{textContent:lab}));return d};
+$('ufs').replaceChildren(...[1,2,3,4,5].map(n=>fsw(n,'cena '+n,`Cena ${n}`,n===1)),fsw('6▾','bank','Banco anterior'),fsw('▴7','bank','Próximo banco'));
 {const id0=idraw;idraw=function(I){id0(I);unitdraw(I)}}unitdraw(null);
 </script>
 </body>
