@@ -85,3 +85,26 @@ num buffer de patch vazio, sem salvar. Delay e reverb ficaram fora: a comparaç�
 - **Os números do reamp não batem com os da gravação ao vivo.** O plano antigo dá 8.64 dB por reamp e 4.83 dB no take
   gravado tocando. Provável causa: o nível do DI que entra na chain no reamp. `USB_GAIN` foi calibrado com outro
   REC LEVEL 7/8, e o NAM é sensível ao nível de entrada. Compare sempre planos pelo **mesmo** caminho.
+
+## Wonderful Tonight (Eric Clapton, ao vivo), 04/12/2026
+
+Timbre montado por Daniel no app (gostou muito do som): NAM Slot 22 (Plexi PX45, Input −6) → CAB Voxy Custom 1x10 →
+Graphic EQ (500 Hz +6, 250 Hz +1,6, 125 Hz −2,3…) → Small Plate → AI Gate. Referência: 16 s de guitarra separada; a
+análise classificou a guitarra como **limpa** (score 0,14), sem delay e sem cauda de reverb detectada.
+
+| Take | Duração | Distância espectral timbre / seco (dB) | Distância fechada | MFCC timbre / seco |
+|---|---|---|---|---|
+| 065358 | 52 s | 7.74 / 6.47 | −32% | 94.0% / 88.4% |
+| 065520 | 96 s | 8.48 / 7.72 | −15% | 92.4% / 86.5% |
+| **065702 (o vídeo)** | 55 s | **7.26 / 5.87** | **−42%** | **93.8% / 89.1%** |
+| Referência vs ela mesma | | 2.53 | 100% | 98.5% |
+
+**Leitura honesta:**
+- A **textura** do timbre aproximou: a similaridade MFCC sobe de ~89% (seco) para ~94%, perto do teto de 98,5%.
+- O **equilíbrio de frequências** se afastou: o seco já estava mais perto da gravação (5,9 dB) do que o timbre (7,3 dB).
+  O suspeito principal é o EQ com +6 dB em 500 Hz e a caixa 1x10.
+- A gravação original é **limpa**, e o NAM usado é um Plexi saturado com Input −6. Um NAM limpo da lista (Deluxe Reverb ou
+  Dumble Jazz Clean) com o Input calibrado deve chegar mais perto. Confira pelo ouvido, que é o que vale.
+- Próximo passo: rodar "Só caixa e EQ" com o take 065702 para corrigir o equilíbrio sem mudar o NAM de que você gostou.
+
+Mesmo método da primeira rodada (distância espectral 100 Hz–6 kHz, MFCC sem o nível), só leitura dos arquivos.
