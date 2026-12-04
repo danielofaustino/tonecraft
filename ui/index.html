@@ -245,6 +245,17 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
 .unit .fs small{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#4a4a4c}
 .unit .fs.on .ring{stroke:var(--acc);stroke-width:2}
 .unit .plate{display:inline-block;background:#4a4a4c;color:#f3f2ee;border-radius:8px;padding:6px 14px;font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+.jump{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 16px;position:sticky;top:46px;z-index:3;padding:6px 0;background:linear-gradient(180deg,var(--bg) 70%,transparent)}
+.jump button{font-size:12.5px;padding:5px 12px;border-radius:20px}
+.badge{display:inline-block;font-size:11px;border-radius:20px;padding:1px 8px;margin-left:8px;border:1px solid #557a45;color:#bfe3ae;background:#1f2a1b;vertical-align:middle}
+.lcd .job{color:#7a2c12}
+.ncards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.ncard{border:1px solid #352e27;border-radius:10px;padding:8px 10px;background:linear-gradient(180deg,#201c18,#1a1714);display:grid;grid-template-columns:30px 1fr;gap:2px 10px;align-items:center}
+.ncard .num{grid-row:span 2;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#2b241e;border:1px solid #4a4036;font:700 12px var(--mono);color:#e9c793}
+.ncard b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ncard small{color:var(--mut);font-size:11.5px}
+.ncard .g{display:inline-block;border-radius:4px;padding:0 6px;margin-right:4px;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+.g.clean{background:#1f3a48;color:#a7d7ef}.g.crunch{background:#4a3416;color:#f6c77a}.g.drive{background:#4a1c18;color:#f6a49a}
 @media(max-width:900px){body,body.stage-on{display:block}#side{height:auto}}
 </style>
 </head>
@@ -361,7 +372,8 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
 </section>
 
 <section id="timbre" hidden>
-  <p class="hint" style="margin-top:0">Separa a guitarra da música e sugere um patch. Estima ganho e delay; não detecta modulação, wah, reverb nem microfone. Ouça antes de confiar.</p>
+  <nav class="jump" aria-label="Partes do timbre"><button data-jump="tanalisar">1 · Analisar</button><button data-jump="tplano">2 · Plano</button><button data-jump="touvir">3 · Ouvir e ajustar</button><button data-jump="taprox">4 · Aproximar</button><button data-jump="tgravar">5 · Gravar o patch</button></nav>
+  <p class="hint" id="tanalisar" style="margin-top:0">Separa a guitarra da música e sugere um patch. Estima ganho e delay; não detecta modulação, wah, reverb nem microfone. Ouça antes de confiar.</p>
   <div class="form">
     <label for="ttrack">Música</label><select id="ttrack"></select><span></span>
     <label for="ta">Trecho</label><div><audio id="tau" controls preload="metadata" style="width:100%"></audio>
@@ -373,16 +385,16 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
     <label for="drive">Drive, se souber</label><input type="text" id="drive" placeholder="Klon Centaur"><span></span>
   </div>
   <p class="row"><label class="chk"><input type="checkbox" id="rv"> Incluir reverb</label><select id="strat" aria-label="Estratégia do amp" title="NAM: usa um modelo NAM A2 já carregado na pedaleira (firmware 1.7.0) + caixa/IR"><option value="blocks">Amp da Hotone</option><option value="nam">Modelo NAM carregado</option></select><button class="pri" id="analyze">Analisar</button></p>
-  <h2>Plano</h2>
+  <h2 id="tplano">Plano</h2>
   <select id="tone" aria-label="Plano"></select>
   <div id="plan" style="margin-top:10px;overflow-x:auto"></div>
-  <h2>Ouvir e ajustar</h2>
+  <h2 id="touvir">Ouvir e ajustar</h2>
   <p class="hint">Monta o timbre num slot vazio da Ampero <b>sem salvar</b>: toque a guitarra e ouça. Cada ajuste abaixo muda o som na hora. Se trocar de patch na pedaleira, o teste se perde (o que você ajustou aqui fica guardado). Ao terminar, use Gravar o patch.</p>
   <p class="row"><button class="pri" id="tlisten">Ouvir na pedaleira</button><span id="lstate" class="mut"></span></p>
   <div class="chain" id="chain" aria-label="Corrente de efeitos"></div>
   <div id="ed"></div>
   <div class="row" style="margin-top:12px"><select id="addc" aria-label="Tipo de efeito"></select><button id="add">Adicionar efeito…</button></div>
-  <h2>Aproximar da gravação</h2>
+  <h2 id="taprox">Aproximar da gravação</h2>
   <p class="hint">Toca o seu sinal seco pela Ampero, compara com a gravação e escolhe caixa ou IR e EQ. Use um take em que você toca algo parecido, com a posição de captador sugerida. A pedaleira fica ocupada e sua guitarra muda; não pise nela. Nada é salvo e ela volta ao patch atual, mas edições não salvas se perdem.</p>
   <div class="form">
     <label for="mtake">Take com a guitarra</label><select id="mtake"></select><span></span>
@@ -391,7 +403,7 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
   <div class="form"><label for="samps">Amps a incluir</label><input type="text" id="samps" placeholder="opcional: Marshall JCM800, Fender Deluxe" ><span></span></div>
   <p class="hint">A busca completa testa até 8 amps da família de ganho estimada em 3 níveis de ganho e compara equilíbrio de frequências e caráter da distorção (compressão e harmônicos) com a gravação. Em testes simulados acertou o ganho em ~75% e o amp exato em ~50%; confie no seu ouvido para o resto.</p>
   <div id="mres"></div>
-  <h2>Gravar o patch</h2>
+  <h2 id="tgravar">Gravar o patch</h2>
   <div class="row"><select id="blank" aria-label="Slots livres"></select><input type="text" id="dest" placeholder="A58-1" size="8" aria-label="Destino"><input type="text" id="pname" maxlength="16" placeholder="Nome do patch" size="18" aria-label="Nome do patch">
     <button id="write">Gravar na Ampero</button></div>
   <p class="row" id="confirm" hidden><span>Gravar em <b id="cdest"></b>? Edições não salvas na pedaleira se perdem.</span><button class="pri" id="yes">Sim, gravar</button><button id="no">Cancelar</button></p>
@@ -404,7 +416,10 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
 <section id="slots" hidden>
   <p class="hint" style="margin-top:0">Modelos NAM, Sound Clone e IRs <b>dentro da Ampero</b>. Envia arquivos de <code>nams_irs/</code> só para slots <b>vazios</b>: antes salva a lista em <code>backups/</code>, depois lê de novo e confere que só aquele slot mudou. NAM: só A2 (vira o modelo Lite, como no editor da Hotone). IR: qualquer wav, convertido para 44.1 kHz / 2048 amostras / 24 bit.</p>
   <p class="row"><button class="pri" id="slread">Ler a pedaleira</button><span id="slfw" class="mut"></span></p>
-  <h2>Enviar</h2>
+  <div id="box-nams"><h2>NAM</h2><div id="sl-nams" style="overflow-x:auto"></div></div>
+  <div id="box-irs"><h2>User IR</h2><div id="sl-irs" style="overflow-x:auto"></div>
+  <h2>Sound Clone</h2><div id="sl-clones" style="overflow-x:auto"></div></div>
+  <h2>Enviar para um slot vazio</h2>
   <div class="form">
     <label for="slkind">Tipo</label><select id="slkind"><option value="nams">NAM (.nam A2)</option><option value="irs">IR de caixa (.wav)</option><option value="clones">Sound Clone (.clo)</option></select><span></span>
     <label for="slfile">Arquivo</label><select id="slfile"></select><span id="slinfo" class="mut"></span>
@@ -412,9 +427,6 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
     <label for="slname">Nome (até 16)</label><input type="text" id="slname" maxlength="16"><span></span>
   </div>
   <p class="row"><button class="pri" id="slsend">Enviar para a Ampero</button><span id="slres" class="mut"></span></p>
-  <div id="box-nams"><h2>NAM</h2><div id="sl-nams" style="overflow-x:auto"></div></div>
-  <div id="box-irs"><h2>User IR</h2><div id="sl-irs" style="overflow-x:auto"></div>
-  <h2>Sound Clone</h2><div id="sl-clones" style="overflow-x:auto"></div></div>
 </section>
 
 <section id="patches" hidden>
@@ -859,6 +871,30 @@ const FS_SVG=`<svg viewBox="0 0 58 58" aria-hidden="true"><defs>
 const fsw=(n,lab,title,on)=>{const d=el('div',{className:'fs'+(on?' on':''),title});const i=el('i');i.innerHTML=FS_SVG;d.append(i,el('span',{textContent:n}),el('small',{textContent:lab}));return d};
 $('ufs').replaceChildren(...[1,2,3,4,5].map(n=>fsw(n,'cena '+n,`Cena ${n}`,n===1)),fsw('6▾','bank','Banco anterior'),fsw('▴7','bank','Próximo banco'));
 {const id0=idraw;idraw=function(I){id0(I);unitdraw(I)}}unitdraw(null);
+
+/* ===== UX: atalhos do Timbre, musica -> timbre, cartoes de NAM, leitura automatica, job no LCD ===== */
+for(const b of document.querySelectorAll('[data-jump]'))b.onclick=()=>document.getElementById(b.dataset.jump).scrollIntoView({behavior:'smooth',block:'start'});
+// Musica: cada faixa leva ao Timbre (passo 2) e mostra se ja tem timbre
+{const r1=refresh;refresh=async function(...a){const x=await r1(...a);tracksUX();return x}}
+function tracksUX(){const tones=new Set(lib.tones.map(t=>t.name));$('tracks').replaceChildren(...lib.tracks.map(t=>{const n=t.replace(/\.wav$/,''),has=tones.has(n);
+  return el('div',{className:'item track'},el('b',{},n.replaceAll('_',' '),...(has?[el('span',{className:'badge',textContent:'timbre pronto'})]:[])),
+    el('div',{className:'row'},el('button',{className:has?'':'pri',textContent:has?'Ver timbre':'Criar timbre',onclick(){$('ttrack').value=t;tsong();if(has){$('tone').value=n;plan();ed=null;edTone=null}tab('timbre')}}),
+      el('button',{textContent:'Gravar com esta',onclick(){$('track').value=t;tab('gravar')}})))}));if(!lib.tracks.length)$('tracks').textContent='Nenhuma ainda. Busque acima e clique em Usar.'}
+// NAM/IR: cartoes no lugar da tabela, aviso de slots cheios
+{const st=sltable;sltable=function(k){st(k);if(k!=='nams'||!SL?.nams)return;const d=SL.nams,n=SL.sizes.nams;
+  $('sl-nams').replaceChildren(el('p',{className:'hint',textContent:`${Object.keys(d).length} de ${n} ocupados`}),el('div',{className:'ncards'},...Array.from({length:n},(_,i)=>{const v=d[i+1];
+    return el('div',{className:'ncard',style:v?'':'opacity:.45'},el('span',{className:'num',textContent:i+1}),el('b',{textContent:v?v.name:'vazio'}),
+      el('small',{},...(v?[el('span',{className:'g '+(v.gain||''),textContent:GAIN[v.gain]||'?'}),`${v.family||'?'} · ${v.full_rig===true?'com caixa':v.full_rig===false?'só amp':'?'}`]:['livre para enviar'])))})))}}
+{const sf=slfill;slfill=function(){sf();const none=SL&&!$('slslot').options.length;if(none)$('slslot').replaceChildren(el('option',{value:'',textContent:'sem slot vazio: todos ocupados'}));$('slsend').disabled=!SL||none||!!S.job}}
+// le sozinho ao abrir (so leitura) quando a pedaleira esta conectada e nada mais esta rodando
+const AUTO={nam:'slots/list',ir:'slots/list',patches:'patches/list',info:'info'},autoDone={};
+for(const b of document.querySelectorAll('#side button'))if(AUTO[b.dataset.tab])b.addEventListener('click',()=>{const k=AUTO[b.dataset.tab];
+  if(!S.job&&S.rec==='idle'&&$('pdot').className==='on'&&(!autoDone[k]||Date.now()-autoDone[k]>60000)){autoDone[k]=Date.now();go(k)}});
+// estado da pedaleira no rodape sem precisar abrir telas
+post('settings').then(c=>{CF=c;pstat(c.pedal.ok)}).catch(()=>{});
+// tarefa em andamento aparece no LCD
+{const l0=lcd;lcd=function(){l0();if(S.job){$('lamp').textContent=(S.progress||'trabalhando…');$('lamp').className='job'}else $('lamp').className=''}}
+es.addEventListener('message',()=>{if(S.job){$('lamp').textContent=(S.progress||'trabalhando…');$('lamp').className='job'}else $('lamp').className=''});
 </script>
 </body>
 </html>
