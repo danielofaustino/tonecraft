@@ -265,7 +265,12 @@ def dsp_note(plan):
 
 
 def show(plan):
-    a = plan["analysis"]
+    a = plan.get("analysis")
+    if not a:           # plano montado a mao (sem analise de musica)
+        print(f"\n{plan['name']}: plano manual")
+        for b in plan["blocks"]: print(f"  A{b['slot']+1:<2d} {b['category']:4s} {b['model']:18s} {', '.join(f'{k['name']}={k['value']:g}' for k in b['knobs'])}")
+        if plan["blocks"]: print("  " + dsp_note(plan))
+        return
     print(f"\n{plan['name']}: ganho {a['gain']} (score {a['gain_score']}, {a['gain_confidence']}); "
           f"delay {a['delay_ms'] or 'nao detectado'}; {a['active_seconds']}s de guitarra; estereo {a['stereo_correlation']}")
     if g := plan.get("guitar"):
@@ -865,6 +870,12 @@ def cmd_apply(o):
     if fw != KNOWN_FW and not o.force_firmware:
         die(f"firmware {fw}; o protocolo foi mapeado na {KNOWN_FW}. Atualize ou use --force-firmware por sua conta")
     start = current_label()
+    if start == o.dest:
+        # ler o patch selecionado devolve a EDICAO nao salva, nao o guardado (medido 2026-12-03): sai dele antes
+        st = json.loads(AUDITION.read_text()) if AUDITION.exists() else {}
+        other = st.get("start") if st.get("start") not in (None, o.dest) else None
+        if not other: die(f"{o.dest} esta selecionado: troque de patch na pedaleira antes de gravar nele")
+        amp("load", other); time.sleep(.8); start = other
     raw = read_patch(o.dest)                      # valida e seleciona o destino
     BACKUPS.mkdir(exist_ok=True)
     bk = BACKUPS / f"{o.dest}-{datetime.now():%Y%m%d-%H%M%S}.bin"
