@@ -13,6 +13,8 @@ guitarrista para facilitar a vida de quem usa a Ampero II Stage na saga dos timb
   Hotone ou um modelo **NAM A2**, caixa ou IR, EQ, delay, reverb e gate. Cada escolha vem com o motivo e uma confiança (0–1).
 - **Ouvir na pedaleira sem salvar**, ajustar nos knobs da tela e, só quando você pedir, gravar o patch (com backup antes
   e conferência depois).
+- **Sala de timbre** (novo): amp, caixa e pedais em tela cheia, como se você estivesse na frente da caixa.
+- **Ajuste fino** (novo): diga o que falta no som e o ToneCraft gira os knobs medindo o resultado.
 - **Aproximar da gravação por reamp:** toca o seu sinal seco pela Ampero e escolhe caixa/IR, EQ e o NAM mais parecido.
 - **Gravar guitarra + backing + câmera** em sincronia e gerar o vídeo vertical (Reels, Shorts, TikTok).
 - **Pedaleira:** NAM Manager (envia .nam A2 direto do Linux), IR e Sound Clone, os 300 patches, informações da unidade,
@@ -20,11 +22,44 @@ guitarrista para facilitar a vida de quem usa a Ampero II Stage na saga dos timb
 - **Guitarras:** escolha o tipo da sua guitarra pelos desenhos; o ToneCraft usa os captadores para sugerir a posição.
 - **Aprender:** lições curtas de timbragem na Ampero para palco e gravação, com números medidos em uma unidade real.
 
-## Telas
+## Sala de timbre
+
+![Sala de timbre em uso](docs/img/sala.gif)
+
+A corrente inteira na sua frente, na ordem do sinal, com equipamentos desenhados para os 586 modelos da Ampero.
+
+- **Clique num equipamento** e ele cresce, com knobs de verdade: arraste (Shift = fino), use a roda do mouse ou clique no número
+  para digitar. Duplo clique volta ao padrão.
+- **Monte a corrente:** arraste para mudar a ordem, pise no footswitch para desligar, use **+** para adicionar e busque pelo nome do
+  equipamento real ("Tube Screamer", "AC30"). O medidor mostra se cabe no DSP.
+- **A/B honesto:** duas versões do mesmo timbre, com **Igualar volume** para a mais alta não ganhar só por ser mais alta
+  (automático quando há um NAM na corrente). Desfazer e refazer em cada versão.
+- **Delay em notas:** colcheia pontuada, tercina e outras, a partir do BPM digitado, do Tap ou medido na música.
+- **NAM sem surpresa:** mostra se a captura é calibrada, se já tem caixa, e nivela o volume entre os NAM.
+
+| A corrente | De perto: delay em notas |
+|---|---|
+| ![Sala de timbre](docs/img/sala.png) | ![Delay de perto](docs/img/perto.png) |
+
+Atalhos: `←` `→` troca de equipamento, `Espaço` liga/desliga, `A` e `B` comparam, `T` marca o tempo, `Ctrl+Z` desfaz, `Esc` volta.
+
+## Ajuste fino
+
+![Ajuste fino](docs/img/ajuste.png)
+
+Escolha em palavras: **mais escuro**, **menos embolado**, **aparece na banda**, **menos áspero**, **mais saturado**… ou peça para
+**chegar mais perto da gravação**. O ToneCraft toca o seu sinal seco pela pedaleira, mede quanto cada knob muda o som *dentro da sua
+corrente*, calcula o ajuste, mede de novo e fica com a melhor leitura.
+
+- O resultado vai para a outra versão (A ou B), e a atual fica como estava. **Nada é salvo na pedaleira.**
+- Mostra o que você pediu, o que conseguiu e quais knobs mudaram. Se a corrente não alcança o pedido, ele diz.
+- Não mexe em microfone, delay, reverb, modulação nem wah.
+
+## Outras telas
 
 ![Tour pelo ToneCraft](docs/img/tour.gif)
 
-| Timbre: plano e pedalboard | NAM Manager com recomendações |
+| Timbre: o plano e o motivo de cada escolha | NAM Manager com recomendações |
 |---|---|
 | ![Timbre](docs/img/timbre.png) | ![NAM Manager](docs/img/nam.png) |
 | **Patches** (os 300, com os blocos de cada um) | **Ampero II Stage** (painel virtual, DSP medido) |
@@ -32,9 +67,9 @@ guitarrista para facilitar a vida de quem usa a Ampero II Stage na saga dos timb
 | **Guitarras** (escolha pelo desenho) | **Aprender** (timbragem para palco e gravação) |
 | ![Guitarras](docs/img/guitarra.png) | ![Aprender](docs/img/aprender.png) |
 
-Knobs que giram arrastando (duplo clique volta ao padrão) e a escolha do tipo de guitarra:
+A escolha do tipo de guitarra:
 
-![Knobs](docs/img/knob.gif) ![Tipos de guitarra](docs/img/gtype.gif)
+![Tipos de guitarra](docs/img/gtype.gif)
 
 ## Instalar (Ubuntu 24.04 ou mais novo)
 
@@ -55,9 +90,11 @@ Testado com uma Ampero II Stage (firmware V1.7.0) no Ubuntu: envio de NAM, IR e 
 patches com conferência, medição de caixas/IR e dos NAM por reamp, DSP medido (1 NAM = 78%). Resultados de semelhança
 em `docs/resultados-2026-12-03.md`; fatos e limites da pedaleira em `docs/device.md`. Windows ainda não (o áudio usa PipeWire).
 
+**Ainda não testados na pedaleira real:** a Sala de timbre ao vivo (A/B, liga/desliga e troca de blocos enquanto toca) e o Ajuste
+fino. Os dois passaram nos testes com uma pedaleira simulada (`tests/validate_room.py`, `tests/validate_fino.py`).
+
 ## Command line (formerly "guitarreel")
 
- 
 
     ./setup.sh
     ./guitarreel-ui                      # local web app (127.0.0.1): YouTube search, live 9:16 preview, record, mix, patch
@@ -76,24 +113,28 @@ em `docs/resultados-2026-12-03.md`; fatos e limites da pedaleira em `docs/device
     ./guitartone cabs                                        # measures every CAB/IR once (~4 min, edit buffer only, nothing saved)
     ./guitartone match tones/X/plan.json --take takes/T      # picks CAB or IR + EQ by re-amping your dry take
 
+    ./guitartone tune tones/X/plan.json --goal brilho=-1 --goal corpo=1 --take takes/T   # fine tuning by words, measured in the chain
+    ./guitartone tune tones/X/plan.json --ref --take takes/T                             # ... or towards the recording (--write updates the plan)
+
     ./guitartone device                                      # Phase 0 checks: firmware, loaded NAM/IR, USB rate (docs/device.md)
     ./guitartone analyze FILE --strategy nam                 # NAM A2 model loaded on the pedal + cab/IR + Ampero FX
     ./guitartone nam-slot tones/X/plan.json 5                # point the plan's NAM block at NAM Slot 5
     ./guitartone search tones/X/plan.json --take takes/T --nam   # loaded NAM models compete with Hotone amps by reamp
     ./guitartone ir tones/X/plan.json                        # custom IR (44.1 kHz/2048/24-bit) = matched cab + EQ + residual
     ./guitartone ir-upload tones/X/custom_ir_44.1k_2048_24b.wav 7          # dry run; --write sends to an EMPTY User IR
+    ./guitartone nam-upload model.nam 12 --name NAME         # converts a NAM A2 file; --write sends to an EMPTY NAM Slot
 
 Firmware 1.7.0 adds a native NAM module (A2 models only, ~78% DSP for one model). Plans carry a DSP estimate
 (`plan.dsp`) and drop optional blocks (EQ first) when it would not fit. We cannot train a NAM model from a recording
 (there is no DI): `--strategy nam` picks the closest loaded capture by amp family, and the IR/EQ/effects correct around it.
-`.nam` files are imported with the official editor (desktop 1.5.1+ / mobile 1.2.2+); there is no Linux converter.
+`.nam` A2 files are converted and sent straight from Linux (`nam-upload`, or the NAM Manager); the official editor also works.
 Every estimate in `plan.json` carries a confidence (0..1). Device facts and what is still unmeasured: [docs/device.md](docs/device.md).
 
 Reamp notes: PipeWire varies playback speed for ~12 s after a stream starts (so we warm up and average power);
 USB OUT 3/4 reaches the chain 20 dB hotter than the guitar input does on USB 7. `cabs` refuses to save if a re-measure
 differs by more than 1.5 dB. Distance compares tonal balance only (100 Hz-6 kHz). Guitar profiles live in `guitars.json`.
 
-## Status (2026-11-25, one pedal, firmware V1.7.0, Ubuntu 26.04)
+## Status (2026-12-15, one pedal, firmware V1.7.0, Ubuntu 26.04)
 
 | Part | Status |
 |---|---|
@@ -103,10 +144,13 @@ differs by more than 1.5 dB. Distance compares tonal balance only (100 Hz-6 kHz)
 | Web UI | download, record with live preview, cancel, render and patch dry run driven by a scripted Chrome; patch write and calibrate not exercised from the UI; Firefox not tested |
 | `calibrate` (guitar vs backing latency) | not tested |
 | Gain / delay estimator | validated on synthetic guitar only (`tests/validate_estimator.py`); one real song run, not judged by ear |
-| NAM strategy, DSP budget, custom IR | synthetic tests only (`tests/validate_effects.py`); DSP costs other than NAM are guesses; `ir-upload --write` never run on hardware |
+| NAM strategy, DSP budget, custom IR | synthetic tests only (`tests/validate_effects.py`); DSP costs other than NAM are partly measured |
+| IR, Sound Clone and NAM upload from Linux | one of each written to empty slots and played on the pedal (2026-12-03) |
+| Tone room: live A/B, bypass, block changes | scripted Chrome and simulated pedal only; not run on hardware |
+| Fine tuning (`tune`) | simulated pedal only (`tests/validate_fino.py`); not run on hardware |
 
-It does **not** recover the exact effect chain: it estimates gain class and delay and suggests amp (or a loaded NAM model) and cab.
-Modulation, wah, reverb, mic/IR and EQ are not estimated.
+It does **not** recover the exact effect chain: it estimates gain class, delay and reverb tail, and suggests amp (or a loaded NAM model) and cab.
+Modulation, wah and microphone are not estimated; cab/IR and EQ are matched by re-amping your own take.
 
 ## Things we measured that you may need
 
@@ -128,6 +172,9 @@ ToneCraft is free software: Copyright (C) 2026 Daniel Faustino, licensed under t
 (GPL-3.0-only, see `LICENSE`). You may use, study, change and share it; if you distribute a modified version, you must
 release its source under the same license. Versions published before 2026-12-04 were MIT.
 Third-party code keeps its own license (MIT, compatible with the GPL): `nam2namb.py` keeps its notice in the file.
+Fine tuning: the measure, solve, re-measure method was inspired by [retr0h/toneharness](https://github.com/retr0h/toneharness) (MIT); the code is our own.
+The gear, pedals and room are drawn by ToneCraft in HTML/CSS/SVG; no third-party artwork.
+
 Nothing below is bundled; `setup.sh` fetches it.
 Protocol: [jpfaria/hotone-ampero-2](https://github.com/jpfaria/hotone-ampero-2) (MIT), see also
 [dtnprt/ampero2-com-re](https://github.com/dtnprt/ampero2-com-re) (MIT). `nam2namb.py` is the Python port of TONE3000's

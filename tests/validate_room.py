@@ -1,0 +1,85 @@
+"""Valida a Sala de timbre sem pedaleira: volume dos NAM, eco em notas, bypass e troca rapida (so as diferencas).
+Uso: .venv/bin/python tests/validate_room.py   (sai com erro se algo falhar)"""
+import copy, importlib.machinery, importlib.util, json, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT)); sys.dont_write_bytecode = True
+import beats, pedal
+
+
+def load(name):
+    ld = importlib.machinery.SourceFileLoader(name.replace("-", "_"), str(ROOT / name))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld)); ld.exec_module(m); return m
+
+
+gt, ui = load("guitartone"), load("guitarreel-ui")
+FAIL = []
+
+
+def check(ok, msg):
+    print(("ok   " if ok else "FALHA ") + msg)
+    if not ok: FAIL.append(msg)
+
+
+def raises(f):
+    try: f()
+    except ui.Fail: return True
+    return False
+
+
+# ---------- volume dos NAM ----------
+prof = {1: {"name": "Alto", "levels": {-6.0: -42.0, 0.0: -38.0, 6.0: -34.0}}, 2: {"name": "Medio", "levels": {0.0: -46.0}},
+        3: {"name": "Baixo", "levels": {0.0: -63.0}}}
+old = pedal.local
+pedal.local = lambda: {}
+check(pedal.nam_output(1, "Alto", 0, prof) == (-8.0, "medido"), "NAM alto desce ate a mediana medida")
+check(pedal.nam_output(1, "Alto", -6, prof) == (-4.0, "medido"), "usa o nivel medido no Input em uso")
+check(pedal.nam_output(3, "Baixo", 0, prof) == (12.0, "medido"), "NAM baixo sobe, limitado a 12 dB")
+check(pedal.nam_output(2, "Outro", 0, prof) == (None, None), "slot com outro NAM: a medida velha nao vale")
+c = pedal.nam_card(1, "Alto", prof)
+check(not c["calibrated"] and c["input"] == 0.0 and len(c["warn"]) == 1, "sem calibracao: avisa do Input e nao do volume")
+check(len(pedal.nam_card(9, "Novo", prof)["warn"]) == 2, "sem nada conhecido: dois avisos")
+b = {"based_on": "Alto", "knobs": [{"index": 2, "name": "Bass", "value": 60.0}]}
+keep = pedal.nam_profiles; pedal.nam_profiles = lambda: prof
+gt.level_nam(b, 1); pedal.nam_profiles = keep
+check(b["knobs"] == [{"index": 2, "name": "Bass", "value": 60.0}, {"index": 1, "name": "Output", "value": -8.0}], "nam-slot nivela o Output e preserva os outros knobs")
+pedal.local = old
+
+# ---------- eco em notas ----------
+check(beats.nearest_note(625, 72) == {"note": "1/8.", "ms": 625.0, "off_pct": 0.0}, "625 ms a 72 BPM = 1/8 pontuada")
+check(beats.nearest_note(380, 80)["note"] == "1/8" and beats.nearest_note(380, 80)["off_pct"] == 1.3, "380 ms a 80 BPM = 1/8, 1,3% atrasado")
+check(beats.nearest_note(870, 60) is None, "longe de qualquer figura: nao inventa")
+check(beats.nearest_note(None, 80) is None, "sem eco: nada")
+
+# ---------- troca rapida ----------
+k = lambda i, v: {"index": i, "name": "", "value": v}
+A = [{"slot": 0, "category": "DRV", "model": "Green Drive", "knobs": [k(0, 50.0), k(1, 40.0)]},
+     {"slot": 1, "category": "AMP", "model": "Tweed Lux", "knobs": [k(0, 60.0)]}]
+check(gt.changes(A, copy.deepcopy(A)) == [], "A igual a B: nao manda nada")
+B = copy.deepcopy(A); B[0]["knobs"][0]["value"] = 70.0
+check(gt.changes(A, B) == [("param", 0, 0, "70")], "um knob diferente: um comando")
+B = copy.deepcopy(A); B[0]["off"] = True
+check(gt.changes(A, B) == [("powers", 1, 0, 1, *[0] * 10)], "bypass: so o liga/desliga")
+B = copy.deepcopy(A); del B[0]["knobs"][1]
+d = next(p for p in gt.pick_model(gt.catalog(), "DRV", "Green Drive").params if p.index == 1)
+check(gt.changes(A, B) == [("param", 0, 1, f"{float(d.default):g}")], "knob que saiu volta ao padrao de fabrica")
+B = copy.deepcopy(A); B[1]["model"] = "Tweed Chap"
+check(gt.changes(A, B) == [("model", 1, "AMP", "Tweed Chap"), ("param", 1, 0, "60"), ("powers", 1, 1, 1, *[0] * 10)], "outro amp: modelo, knobs e liga/desliga")
+check(gt.changes(A, A[:1]) == [("model", 1, "none"), ("powers", 1, 1, *[0] * 11)], "bloco removido: limpa o slot")
+
+# ---------- plano salvo ----------
+with tempfile.TemporaryDirectory() as td:
+    root, ui.gr.ROOT = ui.gr.ROOT, Path(td)
+    try:
+        (Path(td) / "tones/t").mkdir(parents=True); f = Path(td) / "tones/t/plan.json"; f.write_text(json.dumps({"name": "t", "blocks": []}))
+        dly = {"category": "DLY", "model": "Digital Delay S", "knobs": [{"index": 1, "value": 625}], "sync": {"1": "1/8."}, "off": True}
+        ui.save_plan("t", [dly], 72); p = json.loads(f.read_text())
+        check(p["blocks"][0]["off"] is True and p["blocks"][0]["sync"] == {"1": "1/8."} and p["bpm"] == 72 and p["dsp"]["total"] > 0, "bypass, nota, BPM e DSP ficam no plano")
+        check(raises(lambda: ui.save_plan("t", [{**dly, "sync": {"1": "1/7"}}])), "nota invalida e recusada")
+        check(raises(lambda: ui.save_plan("t", [dly], 9000)), "BPM absurdo e recusado")
+    finally: ui.gr.ROOT = root
+check(raises(lambda: ui.api("tone/live", {"tone": "x", "blocks": []})), "edicao ao vivo sem timbre tocando e recusada")
+
+print(f"\n{'TUDO OK' if not FAIL else f'{len(FAIL)} FALHA(S)'}")
+sys.exit(1 if FAIL else 0)

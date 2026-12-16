@@ -86,6 +86,22 @@ def analyze(path, prior=None):
             "alternatives": [round(float(60 / np.median(ibi)) * f, 1) for f in (.5, 2)]}
 
 
+# ---------- eco em notas ----------
+NOTES = {"1/2": 2.0, "1/4.": 1.5, "1/4": 1.0, "1/4T": 2 / 3, "1/8.": .75, "1/8": .5, "1/8T": 1 / 3, "1/16.": .375, "1/16": .25}   # em batidas
+
+
+def note_ms(note, bpm):
+    return 60000 / bpm * NOTES[note]
+
+
+def nearest_note(ms, bpm, tol=.06):
+    """Figura mais perto de um eco em ms: {"note", "ms", "off_pct"}, ou None se nenhuma fica a menos de `tol`."""
+    if not ms or not bpm: return None
+    n = min(NOTES, key=lambda k: abs(np.log(ms / note_ms(k, bpm))))
+    off = ms / note_ms(n, bpm) - 1
+    return None if abs(off) > tol else {"note": n, "ms": round(note_ms(n, bpm), 1), "off_pct": round(100 * float(off), 1)}
+
+
 def cached(path, prior=None):
     c = Path(path).with_suffix(".beats.json")
     try:

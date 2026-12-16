@@ -31,6 +31,7 @@ try:
 except ImportError:
     LzoError = ValueError
 TONES, BACKUPS = ROOT / "tones", ROOT / "backups"
+AUDITION = ROOT / ".audition.json"      # timbre tocando sem salvar: slot, patch de antes e o que esta no buffer
 SR = 44100
 DELAY_DOMINANCE = 1.7   # falsos medidos ate 1.67; ecos reais 1.70-3.4 (tests/validate_estimator.py)
 KNOWN_FW = "V1.7.0"
@@ -221,11 +222,11 @@ def nam_block(a, rec, nam_slot=None, nam_names=None, prefer=""):
 
     def level(b):         # calibracao de entrada e volume pelo proprio .nam, quando o modelo e conhecido
         v, why, _ = pedal.nam_input(b["based_on"], inp)
-        out = pedal.nam_output_from_meta(b["based_on"])
+        out, src = pedal.nam_output(int(b["model"].split()[-1]), b["based_on"], v)
         b["knobs"][0]["value"] = v
         if out is not None: b["knobs"][1]["value"] = out
         if why: b["why"] += f"; Input pela calibracao: {why}"
-        if out: b["why"] += f"; Output {out:+g} dB pelo loudness do .nam"
+        if out: b["why"] += f"; Output {out:+g} dB " + ("para tocar no volume dos outros NAM (medido)" if src == "medido" else "pelo loudness do .nam")
         return b
     fams = pedal.NAM_FAMILIES[a["gain"]]
     todo = {"import": pedal.NAM_IMPORT, "procure": pedal.tone3000_queries(a["gain"], prefer)}
@@ -349,7 +350,9 @@ def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False, target="",
     else:
         add("EQ", "Graphic EQ", {}, "zerado: so da para casar o EQ ouvindo a saida da pedaleira (reamp)", 0.0)
     if a["delay_ms"]:
-        add("DLY", "Digital Delay S", {"Time": round(a["delay_ms"]), "Mix": 20}, f"eco coerente em {a['delay_ms']} ms (forca {a['delay_strength']})", conf.get("delay"))
+        n = a.get("delay_note")
+        add("DLY", "Digital Delay S", {"Time": round(a["delay_ms"]), "Mix": 20}, f"eco coerente em {a['delay_ms']} ms (forca {a['delay_strength']})"
+            + (f"; perto de {n['note']} a {a['bpm']:g} BPM ({n['ms']:g} ms)" if n else ""), conf.get("delay"))
     rv = a.get("reverb") or {}
     if rv.get("rt60") and rv["rt60"] >= REVERB_MIN_RT:
         model, decay = reverb_block(rv["rt60"])
@@ -422,6 +425,12 @@ def cmd_analyze(o):
     rt, n, rc = find_reverb(g.mean(0) / (np.abs(g).max() + 1e-12))
     a["reverb"] = {"rt60": rt, "tails": n, "confidence": rc}
     a["confidence"]["reverb"] = rc
+    try:        # andamento da musica inteira (nao so do trecho): diz em que nota o eco cai
+        import beats
+        a["bpm"] = (beats.cached if Path(src).resolve().parent == (ROOT / "tracks").resolve() else beats.analyze)(src)["bpm"]
+        a["delay_note"] = beats.nearest_note(a["delay_ms"], a["bpm"])
+    except (ValueError, OSError, SystemExit, subprocess.SubprocessError) as e:
+        print(f"aviso: sem andamento ({e}); o eco fica so em ms", file=sys.stderr)
     ref = {"ltas": [float(v) for v in reamp.ltas(g.mean(0), SR)], "char": [float(v) for v in reamp.character(g.mean(0), SR)]}
     if energy:
         a["guitar_share_db"] = round(10 * np.log10(energy["guitar"] / sum(energy.values()) + 1e-12), 1)
@@ -509,11 +518,19 @@ def cmd_patches(_): print(amp("patches"), end="")
 IMAGE_SIZE = 7705
 
 
+def forget_buffer():
+    """Ler um patch recarrega o buffer: o que se sabia dele deixa de valer, e o proximo `audition --live` manda o timbre inteiro."""
+    if AUDITION.exists():
+        st = json.loads(AUDITION.read_text())
+        if st.pop("blocks", None) is not None: AUDITION.write_text(json.dumps(st))
+
+
 def read_patch(label, tries=4):
     """Imagem validada (tamanho e indice). Ler SELECIONA o patch na pedaleira; respostas atrasadas sao descartadas."""
     from ampero2 import patch, protocol
     amp_setup()
     want = protocol.patch_index(label)
+    forget_buffer()
     for _ in range(tries):
         try:
             with RawAmpero() as d:
@@ -672,7 +689,38 @@ def cmd_search(o):
     print(f"plano: {p}")
 
 
-AUDITION = ROOT / ".audition.json"
+def cmd_tune(o):
+    """Ajuste fino: gira os knobs medindo o efeito na corrente. Pedido por palavras (--goal brilho=-1) ou pela gravacao (--ref).
+    So le: o plano muda apenas com --write. A ultima linha da saida e o resultado em JSON."""
+    import fino
+    p = Path(o.plan); plan = json.loads(p.read_text()); ready(plan)
+    goals = {}
+    for g in o.goal or []:
+        n, _, v = g.partition("=")
+        if n not in fino.GOALS: die(f"pedido {n!r}: use " + ", ".join(fino.GOALS))
+        try: v = float(v)
+        except ValueError: die(f"{g}: use {n}=-3..3")
+        if not -3 <= v <= 3: die(f"{g}: entre -3 e 3 passos")
+        if v: goals[n] = v
+    if bool(goals) == o.ref: die("diga o que mudar com --goal OU use --ref para chegar mais perto da gravacao")
+    if o.ref:
+        import soundfile as sf
+        f = p.parent / "guitarra.wav"
+        if not f.exists(): die("este timbre nao tem a guitarra separada da gravacao: use --goal")
+        if not o.take: die("para comparar com a gravacao preciso de um take seu (--take)")
+        ref, sr = sf.read(f, dtype="float32", always_2d=True); goal = fino.Record(ref.mean(1), sr)
+    else: goal = fino.Words(goals)
+    reamp, gr = modules()
+    di = best_di(gr, o.take, 5) if o.take else reamp.synth_di(4.0)
+    try: r = fino.on_pedal(sys.modules[__name__], gr, plan["blocks"], goal, di)
+    except RuntimeError as e: die(str(e))
+    blocks = fino.moved(plan["blocks"], r["moves"])
+    for x in r["moves"]: print(f"  {x['block']}: {x['name']} {x['from']:g} -> {x['to']:g}")
+    if o.write and r["moves"]:
+        (p.parent / "plan.antes.json").write_text(p.read_text())
+        plan["blocks"] = blocks; plan["edited"] = True; p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    (p.parent / "fino.json").write_text(json.dumps({"goals": goals, "ref": o.ref, **r}, indent=1, ensure_ascii=False))
+    print(json.dumps({**{k: v for k, v in r.items() if k not in ("slopes", "path")}, "ref": o.ref, "goals": goals, "blocks": blocks}, ensure_ascii=False))
 
 
 def amp_scene1(*args):
@@ -694,7 +742,40 @@ def push(plan, clear=False):
             if s not in blocks: amp_scene1("model", s, "none")
     for s, b in blocks.items():
         for k in b["knobs"]: amp_scene1("param", s, k["index"], f"{k['value']:g}")
-    amp_scene1("powers", 1, *[int(s in blocks) for s in range(12)])
+    amp_scene1("powers", 1, *powers(blocks))
+
+
+def powers(blocks):
+    """Liga/desliga dos 12 slots ({slot: bloco}); "off" = bloco na corrente, mas em bypass."""
+    return [int(s in blocks and not blocks[s].get("off")) for s in range(12)]
+
+
+def changes(old, new):
+    """Comandos que levam o buffer de `old` a `new` (listas de blocos): so o que mudou, para trocar A/B ou ligar um pedal na hora."""
+    old, new = ({b["slot"]: b for b in x} for x in (old, new))
+    same = lambda a, b: a and b and (a["category"], a["model"]) == (b["category"], b["model"])
+    knobs = lambda b: {k["index"]: float(k["value"]) for k in b["knobs"]}
+    models, params = [], []
+    for s in range(12):
+        a, b = old.get(s), new.get(s)
+        if a and not b: models.append(("model", s, "none"))
+        if not b: continue
+        if same(a, b):
+            was, now = knobs(a), knobs(b)
+            if set(was) - set(now):          # knob que voltou ao padrao de fabrica
+                d = {p.index: float(p.default or 0) for p in pick_model(catalog(), b["category"], b["model"]).params}
+                now = {**{i: d[i] for i in set(was) - set(now)}, **now}
+            params += [("param", s, i, f"{v:g}") for i, v in now.items() if was.get(i) != v]
+        else:
+            models.append(("model", s, b["category"], b["model"]))
+            params += [("param", s, i, f"{v:g}") for i, v in knobs(b).items()]
+    p = powers(new)
+    return models + params + ([("powers", 1, *p)] if models or p != powers(old) else [])
+
+
+def playing(plan_path, st, blocks):
+    """Anota o que esta no buffer (para mandar so as diferencas da proxima vez)."""
+    AUDITION.write_text(json.dumps({**st, "plan": str(plan_path), "blocks": blocks}))
 
 
 def free_slot(exclude=()):
@@ -716,6 +797,13 @@ def cmd_audition(o):
     plan = json.loads(Path(o.plan).read_text())
     if len(plan["blocks"]) > pedal.SLOTS: die(f"no maximo {pedal.SLOTS} blocos")
     ready(plan)
+    if o.live and st and "blocks" in st:        # ja esta tocando: so as diferencas, sem recarregar o patch
+        if current_label() != st["slot"]: die("a pedaleira saiu do timbre em teste (trocou de patch?)")
+        cmds = changes(st["blocks"], plan["blocks"])
+        AUDITION.write_text(json.dumps({k: v for k, v in st.items() if k != "blocks"}))     # se falhar no meio, o proximo envio e completo
+        for c in cmds: amp_scene1(*c)
+        playing(o.plan, st, plan["blocks"])
+        print(json.dumps({"slot": st["slot"], "start": st["start"], "sent": len(cmds)})); return
     fw = firmware()
     if fw != KNOWN_FW: die(f"firmware {fw}; o protocolo foi mapeado na {KNOWN_FW}")
     if st and current_label() == st["slot"]:
@@ -725,7 +813,7 @@ def cmd_audition(o):
         start = current_label(); slot = free_slot(exclude=(start,))      # o patch atual nunca vira o de teste
     if amp("input-source").strip() != "input": amp("input-source", "input")
     push(plan, clear=True)
-    AUDITION.write_text(json.dumps({"slot": slot, "start": start, "plan": str(o.plan)}))
+    playing(o.plan, {"slot": slot, "start": start}, plan["blocks"])
     print(json.dumps({"slot": slot, "start": start}))
 
 
@@ -734,6 +822,11 @@ def cmd_set(o):
     st = json.loads(AUDITION.read_text()) if AUDITION.exists() else die("nada tocando")
     if current_label() != st["slot"]: die("a pedaleira saiu do timbre em teste (trocou de patch?)")
     amp("param", o.slot, o.index, f"{o.value:g}")
+    if b := next((b for b in st.get("blocks", []) if b["slot"] == o.slot), None):
+        k = next((k for k in b["knobs"] if k["index"] == o.index), None)
+        if k: k["value"] = o.value
+        else: b["knobs"].append({"index": o.index, "name": "", "value": o.value})
+        playing(st["plan"], st, st["blocks"])
 
 
 def ready(plan):
@@ -741,6 +834,16 @@ def ready(plan):
     if b := next((b for b in plan["blocks"] if b.get("placeholder")), None):
         die(f"{b['model']}: nenhum NAM escolhido ({b['why']}). Carregue o modelo e rode `guitartone nam-slot PLANO N`")
     if not pedal.dsp_estimate(plan["blocks"])["fits"]: print("aviso: " + dsp_note(plan), file=sys.stderr)
+
+
+def level_nam(b, slot):
+    """Input calibrado (quando o arquivo diz) e Output nivelado: trocar de NAM nao muda o volume."""
+    c = pedal.nam_card(slot, b["based_on"]); ks = {k["index"]: k for k in b["knobs"]}
+    for i, name, v in ((0, "Input", c["input"] if c["calibrated"] else None), (1, "Output", c["output"])):
+        if v is None: continue
+        if i in ks: ks[i]["value"] = v
+        else: b["knobs"].append({"index": i, "name": name, "value": v})
+    return c
 
 
 def cmd_nam_slot(o):
@@ -752,6 +855,7 @@ def cmd_nam_slot(o):
     if names is not None and o.slot not in names: die(f"NAM Slot {o.slot} esta vazio na pedaleira")
     b.update(model=f"NAM Slot {o.slot}", based_on=(names or {}).get(o.slot, ""), why=f"escolhido a mao (nam-slot {o.slot})", confidence=None)
     b.pop("placeholder", None); plan.pop("nam_todo", None)
+    level_nam(b, o.slot)
     p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
     show(plan)
 
@@ -1116,7 +1220,7 @@ def cmd_apply(o):
     seq += [["model", s, b["category"], b["model"]] for s, b in blocks.items()]
     seq += [["model", s, "none"] for s in range(12) if s not in blocks]
     seq += [["param", s, k["index"], f"{k['value']:g}"] for s, b in blocks.items() for k in b["knobs"]]
-    seq += [["powers", 1, *[int(s in blocks) for s in range(12)]], ["save", o.dest, o.name[:16]]]
+    seq += [["powers", 1, *powers(blocks)], ["save", o.dest, o.name[:16]]]
     if not o.write:
         print("\nDRY-RUN (nada enviado). Comandos:")
         for c in seq: print("  ampero2", *c)
@@ -1195,12 +1299,15 @@ def main():
     s = sp.add_parser("nam-compare", help="compara NAMs carregados pelo som (so leitura)"); s.add_argument("slots", type=int, nargs="+"); s.set_defaults(f=cmd_nam_compare)
     sp.add_parser("device", help="checagens da fase 0").set_defaults(f=cmd_device)
     sp.add_parser("patches").set_defaults(f=cmd_patches); sp.add_parser("backup").set_defaults(f=cmd_backup)
-    s = sp.add_parser("audition", help="toca o plano sem salvar"); s.add_argument("plan", nargs="?"); s.add_argument("--stop", action="store_true"); s.set_defaults(f=cmd_audition)
+    s = sp.add_parser("audition", help="toca o plano sem salvar"); s.add_argument("plan", nargs="?"); s.add_argument("--stop", action="store_true"); s.add_argument("--live", action="store_true", help="ja tocando: manda so o que mudou"); s.set_defaults(f=cmd_audition)
     s = sp.add_parser("set", help="knob ao vivo durante audition"); s.add_argument("slot", type=int); s.add_argument("index", type=int); s.add_argument("value", type=float); s.set_defaults(f=cmd_set)
     s = sp.add_parser("search", help="escolhe amp + ganho + caixa + EQ por reamp"); s.add_argument("plan"); s.add_argument("--take", required=True)
     s.add_argument("--amp", action="append", help="amp a incluir (nome do catalogo ou real)"); s.add_argument("--limit", type=int, default=8)
     s.add_argument("--nam", action="store_true", help="inclui os NAM carregados"); s.add_argument("--only-nam", action="store_true"); s.set_defaults(f=cmd_search)
     sp.add_parser("cabs", help="mede a resposta de todas as caixas e IRs (~4 min, pedaleira parada)").set_defaults(f=cmd_cabs)
+    s = sp.add_parser("tune", help="ajuste fino dos knobs, medido na corrente"); s.add_argument("plan"); s.add_argument("--take", help="seu sinal seco; sem ele, um sinal de teste")
+    s.add_argument("--goal", action="append", metavar="FAIXA=N", help="grave, corpo, medio, presenca, brilho ou saturacao, de -3 a 3 passos"); s.add_argument("--ref", action="store_true", help="chegar mais perto da gravacao")
+    s.add_argument("--write", action="store_true", help="grava no plano (o anterior fica em plan.antes.json)"); s.set_defaults(f=cmd_tune)
     s = sp.add_parser("match", help="escolhe CAB/IR e EQ por reamp"); s.add_argument("plan"); s.add_argument("--take", required=True)
     s.add_argument("--prefer", choices=["auto", "cab", "ir"], default="auto"); s.set_defaults(f=cmd_match)
     s = sp.add_parser("apply"); s.add_argument("plan"); s.add_argument("dest"); s.add_argument("name")

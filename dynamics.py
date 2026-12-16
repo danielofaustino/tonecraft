@@ -24,7 +24,6 @@ def frame_db(x, sr, ms=20):
     f = x[:len(x) // h * h].reshape(-1, h)
     return 20 * np.log10(np.sqrt((f**2).mean(1)) + 1e-12)
 
-
 def noise_and_play(dry, sr):
     """(ruido, nivel tocando) em dBFS do sinal seco: 5o e 95o percentis do nivel em janelas de 20 ms."""
     d = frame_db(np.asarray(dry, float), sr)

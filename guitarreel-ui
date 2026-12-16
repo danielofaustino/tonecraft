@@ -124,8 +124,10 @@ class Meters:
     def pump(self, proc):
         n = gr.CH * 4 * 2400        # 50 ms
         while (b := proc.stdout.read(n)) and len(b) == n:
-            x = np.abs(np.frombuffer(b, "<f4").reshape(-1, gr.CH)).max(0)
-            self.levels = {k: round(float(gr.db(x[i:j].max())), 1) for k, i, j in (("wet", 0, 2), ("dry", 6, 8), ("backing", 8, 10))}
+            d = np.frombuffer(b, "<f4").reshape(-1, gr.CH); x = np.abs(d).max(0)
+            rms = lambda c: round(float(10 * np.log10((c.astype(float)**2).mean() + 1e-12)), 1)
+            self.levels = {**{k: round(float(gr.db(x[i:j].max())), 1) for k, i, j in (("wet", 0, 2), ("dry", 6, 8), ("backing", 8, 10))},
+                           "wet_rms": rms(d[:, :2]), "dry_rms": rms(d[:, 6])}       # molhado - seco = ganho do timbre (compara A e B)
         self.levels = {}
 
     def pause(self, flag):
@@ -342,8 +344,10 @@ MIDI = threading.Lock()
 
 
 def catalog():
-    if not _CAT:
-        import ampero2
+    stamp = tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in (gr.ROOT / n for n in ("cabs.json", "pedal.json", "nams.json")))
+    if _CAT.get("stamp") != stamp:
+        import ampero2, pedal
+        profiles = pedal.nam_profiles(); cost = pedal.dsp_table()
         raw = json.loads((Path(ampero2.__file__).parent / "catalog.json").read_text())
         irs = json.loads((gr.ROOT / "cabs.json").read_text()).get("irs", {}) if (gr.ROOT / "cabs.json").exists() else {}
         dev = json.loads((gr.ROOT / "pedal.json").read_text()).get("device", {}) if (gr.ROOT / "pedal.json").exists() else {}
@@ -360,15 +364,18 @@ def catalog():
                     label = f"{m['name']}: {irs[n]}"
                 elif c["name"] in loaded and (n := m["name"].split()[-1]) in loaded[c["name"]]:
                     label = f"{m['name']}: {loaded[c['name']][n]}"
-                ms.append({"name": m["name"], "label": label, "based_on": (m.get("based_on") or "").strip(), "classify": m.get("classify"),
+                n = m["name"].split()[-1]; extra = {}
+                if c["name"] == "NAM" and n in loaded["NAM"]: extra["nam"] = pedal.nam_card(int(n), loaded["NAM"][n], profiles)
+                ms.append({**extra, "name": m["name"], "label": label, "based_on": (m.get("based_on") or "").strip(), "classify": m.get("classify"),
                            "params": [{"i": int(p["ID"]), "name": p["Name"], "def": float(p["DefaultValue"] or 0), "min": float(p["DisplayMin"]),
                                        "max": float(p["DisplayMax"]), "step": float(p.get("Step") or 1)} for p in m["params"]]})
-            cats.append({"name": c["name"], "models": ms})
-        _CAT["v"] = {c["name"]: c for c in cats}
+            cats.append({"name": c["name"], "models": ms, "dsp": cost.get(c["name"], (.05,))[0]})
+        _CAT.update(v={c["name"]: c for c in cats}, stamp=stamp)
     return _CAT["v"]
 
 
-def save_plan(tone, blocks):
+def save_plan(tone, blocks, bpm=None):
+    import beats, pedal
     p = safe(gr.ROOT / "tones", tone) / "plan.json"
     plan = json.loads(p.read_text()); old = {(b["category"], b["model"]): b for b in plan["blocks"]}
     if not isinstance(blocks, list) or len(blocks) > 12: raise Fail("no maximo 12 blocos")
@@ -381,10 +388,18 @@ def save_plan(tone, blocks):
             pr = ps.get(int(k.get("index", -1)))
             if not pr: raise Fail(f"knob invalido em {m['name']}")
             knobs.append({"index": pr["i"], "name": pr["name"], "value": float(min(max(float(k["value"]), pr["min"]), pr["max"]))})
+        sync = {}                                # {indice do knob de tempo: figura}, ex. {"1": "1/8."}
+        for i_, n in (b["sync"].items() if isinstance(b.get("sync"), dict) else ()):
+            if not str(i_).isdigit() or int(i_) not in ps or n not in beats.NOTES: raise Fail("nota de delay invalida")
+            sync[str(int(i_))] = n
         prev = old.get((c["name"], m["name"]))
         out.append({"slot": i, "category": c["name"], "model": m["name"], "based_on": m["based_on"], "knobs": knobs,
-                    "why": prev["why"] if prev else "escolhido por voce", **{k: prev[k] for k in ("confidence", "placeholder") if prev and k in prev}})
+                    "why": prev["why"] if prev else "escolhido por voce", **{k: prev[k] for k in ("confidence", "placeholder") if prev and k in prev},
+                    **({"off": True} if b.get("off") else {}), **({"sync": sync} if sync else {})})
     plan["blocks"] = out; plan["edited"] = True
+    gone = (plan.get("dsp") or {}).get("removidos"); plan["dsp"] = pedal.dsp_estimate(out)
+    if gone: plan["dsp"]["removidos"] = gone
+    if bpm is not None: plan["bpm"] = num(bpm, 30, 300, "BPM")
     p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
     return p
 
@@ -491,20 +506,27 @@ def slots_out(o):
     return {"slots": json.loads(line[6:])}
 
 
+def pedal_live(*args):
+    """Edicao rapida no timbre que ja esta tocando (sem virar tarefa, para responder na hora)."""
+    if not STATE["audition"]: raise Fail("nada tocando na pedaleira")
+    if STATE["job"]: raise Fail(f"aguarde: {STATE['job']}")
+    with MIDI:
+        r = subprocess.run([str(ROOT / "guitartone"), *map(str, args)], capture_output=True, text=True, cwd=ROOT)
+    if r.returncode:
+        if "saiu do timbre" in r.stdout + r.stderr: bump(audition=None)
+        raise Fail(((r.stderr or r.stdout).strip().splitlines() or ["a pedaleira nao respondeu"])[-1].replace("erro: ", ""))
+    return {"ok": True}
+
+
 def api(path, b):
     if path == "catalog": return catalog()
     if path == "tone/save":
-        save_plan(b.get("tone"), b.get("blocks")); return {"ok": True}
+        save_plan(b.get("tone"), b.get("blocks"), b.get("bpm")); return {"ok": True}
+    if path == "tone/live":
+        if not STATE["audition"] or STATE["audition"]["tone"] != b.get("tone"): raise Fail("este timbre nao esta tocando na pedaleira")
+        return pedal_live("audition", save_plan(b.get("tone"), b.get("blocks"), b.get("bpm")), "--live")
     if path == "tone/param":
-        if not STATE["audition"]: raise Fail("nada tocando na pedaleira")
-        if STATE["job"]: raise Fail(f"aguarde: {STATE['job']}")
-        with MIDI:
-            r = subprocess.run([str(ROOT / "guitartone"), "set", str(int(num(b.get("slot"), 0, 11, "slot"))), str(int(num(b.get("index"), 0, 40, "knob"))),
-                                str(num(b.get("value"), -100000, 100000, "valor"))], capture_output=True, text=True, cwd=ROOT)
-        if r.returncode:
-            if "saiu do timbre" in r.stdout + r.stderr: bump(audition=None)
-            raise Fail((r.stderr or r.stdout).strip().splitlines()[-1].replace("erro: ", ""))
-        return {"ok": True}
+        return pedal_live("set", int(num(b.get("slot"), 0, 11, "slot")), int(num(b.get("index"), 0, 40, "knob")), num(b.get("value"), -100000, 100000, "valor"))
     if path == "hardware": return hardware()
     if path == "tempo":
         import beats
@@ -567,6 +589,16 @@ def api(path, b):
         for a in (b.get("amps") or [])[:4]:
             if str(a).strip(): cmd += [f"--amp={str(a).strip()[:60]}"]
         job("Procurando amp e ganho por reamp (~4 min)", cmd, lambda o: {"tone": d.name, "log": o.strip()[-2500:]}, soft=True)
+    elif path == "tone/tune":
+        import fino
+        goals = {k: num(v, -3, 3, k) for k, v in (b.get("goals") if isinstance(b.get("goals"), dict) else {}).items() if k in fino.GOALS}
+        ref = b.get("ref") is True; goals = {} if ref else {k: v for k, v in goals.items() if v}
+        if not ref and not goals: raise Fail("escolha o que mudar no som")
+        take = safe(gr.TAKES, b["take"]) if b.get("take") else None
+        if ref and not take: raise Fail("para comparar com a gravação, escolha um take seu")
+        p = save_plan(b.get("tone"), b.get("blocks"), b.get("bpm"))
+        cmd = [ROOT / "guitartone", "tune", p, *([f"--take={take}"] if take else []), *(["--ref"] if ref else [f"--goal={k}={v:g}" for k, v in goals.items()])]
+        job("Ajuste fino: medindo os knobs (~2 min)", cmd, lambda o, t=b.get("tone"), c=b.get("version"): {"tune": {**json.loads(o.strip().splitlines()[-1]), "tone": t, "version": c}}, soft=True)
     elif path == "tone/cabs": job("Medindo caixas e IRs", [ROOT / "guitartone", "cabs"], soft=True)
     elif path == "tone/match":
         if b.get("prefer") not in ("auto", "cab", "ir"): raise Fail("preferencia invalida")
@@ -589,7 +621,7 @@ def api(path, b):
         if b.get("key") not in [k for k, *_ in guitars.voicings(guitars.active())]: raise Fail("posicao invalida")
         job("Medindo a guitarra: toque agora", [ROOT / "guitarreel", "measure", b["key"], "--seconds", "10"], quiet=False)     # quer ver o medidor tocando
     elif path == "tone/listen":
-        p = save_plan(b.get("tone"), b.get("blocks")) if b.get("blocks") is not None else safe(gr.ROOT / "tones", b.get("tone")) / "plan.json"
+        p = save_plan(b.get("tone"), b.get("blocks"), b.get("bpm")) if b.get("blocks") is not None else safe(gr.ROOT / "tones", b.get("tone")) / "plan.json"
         tone = b.get("tone")
         def done(o):
             r = json.loads(o.strip().splitlines()[-1]); bump(audition={"tone": tone, **r}); return {"listening": r["slot"]}

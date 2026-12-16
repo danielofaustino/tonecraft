@@ -276,6 +276,7 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
 .recs .fam.ok{border-color:#557a45;color:#bfe3ae}.recs .fam.miss{border-color:#7a5a2e;color:#f6c77a}
 @media(max-width:900px){body,body.stage-on{display:block}#side{height:auto}}
 </style>
+<link rel="stylesheet" href="/ui/room.css">
 </head>
 <body>
 <nav id="side" role="tablist" aria-label="Menu">
@@ -283,6 +284,7 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
   <h6>Criar</h6>
   <button role="tab" data-tab="musica" aria-selected="true"><span class="n">1</span>Música</button>
   <button role="tab" data-tab="timbre"><span class="n">2</span>Timbre</button>
+  <button role="tab" data-tab="sala"><span class="led"></span>Sala de timbre</button>
   <button role="tab" data-tab="gravar"><span class="n">3</span>Gravar</button>
   <button role="tab" data-tab="final"><span class="n">4</span>Finalizar</button>
   <h6>Pedaleira</h6>
@@ -407,11 +409,9 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
   <select id="tone" aria-label="Plano"></select>
   <div id="plan" style="margin-top:10px;overflow-x:auto"></div>
   <h2 id="touvir">Ouvir e ajustar</h2>
-  <p class="hint">Monta o timbre num slot vazio da Ampero <b>sem salvar</b>: toque a guitarra e ouça. Cada ajuste abaixo muda o som na hora. Se trocar de patch na pedaleira, o teste se perde (o que você ajustou aqui fica guardado). Ao terminar, use Gravar o patch.</p>
-  <p class="row"><button class="pri" id="tlisten">Ouvir na pedaleira</button><span id="lstate" class="mut"></span></p>
+  <div class="roomcard"><p>Amp, caixa e pedais na sua frente: gire os knobs, compare A e B e ouça na pedaleira <b>sem salvar</b>.</p><button class="pri" id="toroom">Entrar na Sala de timbre</button></div>
   <div class="chain" id="chain" aria-label="Corrente de efeitos"></div>
-  <div id="ed"></div>
-  <div class="row" style="margin-top:12px"><select id="addc" aria-label="Tipo de efeito"></select><button id="add">Adicionar efeito…</button></div>
+  <p class="row"><button id="tlisten">Ouvir na pedaleira</button><span id="lstate" class="mut"></span></p>
   <h2 id="taprox">Aproximar da gravação</h2>
   <p class="hint">Toca o seu sinal seco pela Ampero, compara com a gravação e escolhe caixa ou IR e EQ. Use um take em que você toca algo parecido, com a posição de captador sugerida. A pedaleira fica ocupada e sua guitarra muda; não pise nela. Nada é salvo e ela volta ao patch atual, mas edições não salvas se perdem.</p>
   <div class="form">
@@ -498,6 +498,29 @@ main section h2 > span.p{background:var(--plate);border-radius:6px;padding:4px 1
   <p class="row"><button class="pri" id="csave">Salvar configurações</button><span class="mut" id="csaved"></span></p>
 </section>
 
+<section id="sala" hidden aria-label="Sala de timbre">
+  <div class="rbar">
+    <button id="rback" title="Voltar ao passo Timbre">← Sair</button>
+    <select id="rtone" aria-label="Timbre"></select>
+    <button id="rlisten" class="rlisten"><i></i><span>Ouvir na pedaleira</span></button>
+    <div class="grp"><div class="ab" role="group" aria-label="Comparar duas versões"><button id="abA" title="Versão A (tecla A)">A</button><button id="abB" title="Versão B (tecla B)">B</button></div><button id="abeq" title="Iguala o volume das duas versões, para a mais alta não ganhar só por ser mais alta" disabled>Igualar volume</button><span class="cap" id="abinfo"></span></div>
+    <div class="grp"><button id="rundo" aria-label="Desfazer" title="Desfazer (Ctrl+Z)">↶</button><button id="rredo" aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)">↷</button></div>
+    <span class="sp"></span>
+    <div class="grp"><label for="rbpm">BPM</label><input type="number" id="rbpm" min="30" max="300" step="0.1" placeholder="?"><button id="rtap" title="Marque o tempo (tecla T)">Tap</button><button id="rfind" title="Mede o andamento na gravação" hidden>Da música</button></div>
+    <div class="dsp" id="rdsp" title="DSP estimado da Ampero"><span>DSP</span><u><i></i></u><b></b></div>
+    <button class="pri" id="rsave">Gravar patch</button>
+  </div>
+  <div class="room" id="room">
+    <div class="wall"></div><div class="floor"></div><div class="rug"></div>
+    <svg id="rwire" aria-hidden="true"></svg>
+    <div class="jackio in"><span class="vu"><i id="vin"></i></span>guitarra</div><div class="jackio out"><span class="vu"><i id="vout"></i></span>saída</div>
+    <div class="rrow" id="rrow"></div>
+    <div class="rnear" id="rnear" hidden><button class="go" id="rprev" aria-label="Equipamento anterior">‹</button><div class="hero" id="rhero"></div><button class="go" id="rnext" aria-label="Próximo equipamento">›</button><div class="rinfo" id="rinfo"></div></div>
+    <div class="rinfo rtune" id="rtune" role="dialog" aria-label="Ajuste fino" hidden></div>
+  </div>
+  <div class="rstrip" id="rstrip" aria-label="Corrente"></div>
+</section>
+
 <section id="aprender" hidden>
   <p class="row"><label class="chk"><input type="radio" name="ltag" value="" checked> Tudo</label><label class="chk"><input type="radio" name="ltag" value="ao vivo"> Ao vivo</label><label class="chk"><input type="radio" name="ltag" value="gravação"> Gravação</label></p>
   <div class="learn"><nav id="llist" aria-label="Lições"></nav><article class="lesson" id="lbody"></article></div>
@@ -529,6 +552,7 @@ const mmss=s=>s==null?'':`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStar
 const ALIAS={nam:'slots',ir:'slots'};
 const PAGE={musica:['Criar · passo 1','Música','Busque no YouTube ou cole um link. A faixa baixada serve de backing e de referência de timbre.'],
   timbre:['Criar · passo 2','Timbre','Separa a guitarra da música, mede o timbre e monta um plano para a Ampero. Ouça na pedaleira antes de gravar.'],
+  sala:['Criar','Sala de timbre',''],
   gravar:['Criar · passo 3','Gravar','Guitarra, backing e câmera em sincronia. A gravação guarda o som com efeitos e o sinal seco.'],
   final:['Criar · passo 4','Finalizar','Mixe guitarra e backing, ajuste o sincronismo e gere o vídeo vertical.'],
   nam:['Pedaleira','NAM Manager','Os 30 slots de NAM: o que está carregado, perfil medido e envio de modelos A2 direto do Linux.'],
@@ -541,7 +565,7 @@ const PAGE={musica:['Criar · passo 1','Música','Busque no YouTube ou cole um l
 function tab(n){if(!PAGE[n])n='musica';const sec=ALIAS[n]||n;for(const b of document.querySelectorAll('#side button'))b.setAttribute('aria-selected',b.dataset.tab===n);for(const s of document.querySelectorAll('main section'))s.hidden=s.id!==sec;
   document.body.classList.toggle('stage-on',n==='gravar'||n==='final'||n==='config');if(n==='config')cload();if(n==='gravar')camcheck();const[k,t,d]=PAGE[n];$('pkick').textContent=k;$('ptitle').textContent=t;$('psub').textContent=d;
   if(sec==='slots')slmode(n);if(n==='aprender')lrender();if(n==='guitarra')gtypes();
-  if(n!=='final')mixstop();if(n!=='musica'){$('yt').hidden=true;$('yt').src='about:blank'}if(n==='final')loadWave();if(n==='timbre'){tsong();edload()}else $('tau').pause();history.replaceState(null,'','#'+n);main_scroll()}
+  if(n!=='final')mixstop();if(n!=='musica'){$('yt').hidden=true;$('yt').src='about:blank'}if(n==='final')loadWave();document.body.classList.toggle('room-on',n==='sala');if(n==='timbre')tsong();else $('tau').pause();if(n==='timbre'||n==='sala')edload();history.replaceState(null,'','#'+n);main_scroll()}
 const main_scroll=()=>document.querySelector('main').scrollTo(0,0);
 for(const b of document.querySelectorAll('#side button'))b.onclick=()=>tab(b.dataset.tab);
 for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>tab(b.dataset.go);
@@ -617,14 +641,14 @@ es.onmessage=async e=>{S=JSON.parse(e.data);meter(S.levels||{});
   const r=S.rec,run=r!=='idle';$('count').hidden=r!=='countdown';$('count').textContent=S.value;$('badge').hidden=r!=='recording';$('badge').textContent='REC '+(typeof S.value==='number'?mmss(S.value):'');
   $('badge').title=typeof S.value==='string'?S.value:'';
   $('rec').textContent={idle:'Gravar',preparing:'Preparando…',countdown:'Cancelar',recording:'Parar',finishing:'Salvando…'}[r]||r;$('rec').className=run?'stop':'';$('rec').disabled=r==='preparing'||r==='finishing'||!!S.job;
-  for(const b of['prev','render','stems','cal','analyze','write','cabs','match','search','tlisten','add'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs){$('match').disabled=true;$('search').disabled=true}
+  for(const b of['prev','render','stems','cal','analyze','write','cabs','match','search','tlisten','rlisten'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs){$('match').disabled=true;$('search').disabled=true}
   lstate();$('cancel').hidden=!(S.job&&S.cancellable);$('paused').hidden=!S.paused;if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');
   if(S.rev!==rev){const first=rev<0;rev=S.rev;
     const fresh=seenJid!==null&&S.jid!==seenJid;seenJid=S.jid;if(!fresh&&!S.job){S.job_error=null;S.job_result=null}
     if(S.job)say(S.job+'…');else if(S.error)say(S.error,1);else if(S.job_error){const full=/(A\d+-\d) tem conteudo/.exec(S.job_error);if(full){$('odest').textContent=full[1];$('over').hidden=false;tlog('');say(full[1]+' já tem um patch: veja as opções abaixo do destino.');$('over').scrollIntoView({block:'center'})}else{say(S.job_error.replace(/^erro: /,''),1);tlog(S.job_error)}}
     if(!S.job&&!run){const o=S.job_result?.out||{};await refresh({track:o.track,tone:o.tone,take:!first&&S.take||undefined}).catch(()=>{});
       if(!first&&lastRec!=='idle'&&S.take){tab('final')}
-      if(!first&&S.job_result?.cancelled)say('Cancelado.');else if(!first&&S.job_result){if(o.track){say('Backing pronto.');tab('gravar')}else if(o.tone){say('Análise concluída.');tlog(o.log);ed=null;edTone=null;edload()}else if(o.preview){play2(o.preview);say('Prévia pronta. Confira a mão na corda contra o som.');tlog(o.log)}else if(o.video){say('Vídeo pronto.');play(o.video)}else{say(S.job_result.label+': concluído.');tlog(typeof o==='string'?o:'')}}}
+      if(!first&&S.job_result?.cancelled)say('Cancelado.');else if(!first&&S.job_result){if(o.track){say('Backing pronto.');tab('gravar')}else if(o.tone){say('Análise concluída.');tlog(o.log);ed=null;edTone=null;edload()}else if(o.preview){play2(o.preview);say('Prévia pronta. Confira a mão na corda contra o som.');tlog(o.log)}else if(o.video){say('Vídeo pronto.');play(o.video)}else if(o.tune){/* room.js mostra */}else{say(S.job_result.label+': concluído.');tlog(typeof o==='string'?o:'')}}}
     lastRec=r}
   else if(r!=='idle')lastRec=r};
 es.onerror=()=>es.readyState===2?setTimeout(()=>location.reload(),2000):say('Sem conexão com o ToneCraft. O servidor ainda está rodando?',1);
@@ -667,37 +691,17 @@ function plan(){const t=lib.tones.find(t=>t.name===$('tone').value);$('plan').re
   for(const w of t.plan.avisos||[])$('plan').append(el('p',{className:'hint',style:'color:var(--warn)',textContent:'Aviso: '+w}));
   if(t.plan.dsp)$('plan').append(el('p',{className:'hint',textContent:`DSP estimado ${Math.round(t.plan.dsp.total*100)}%`+(t.plan.dsp.removidos?.length?`; removidos para caber: ${t.plan.dsp.removidos.join(', ')}`:'')}));
   $('plan').append(
-  el('table',{},el('tr',{},...['Bloco','Modelo','Ajustes','Motivo'].map(h=>el('th',{textContent:h}))),...t.plan.blocks.map(b=>el('tr',{},el('td',{textContent:b.category}),el('td',{textContent:b.model}),el('td',{textContent:b.knobs.map(k=>`${k.name} ${k.value}`).join(', ')}),el('td',{className:'mut',textContent:b.why+(b.confidence!=null?` (confiança ${b.confidence})`:'')})))))}
+  el('table',{},el('tr',{},...['Bloco','Modelo','Ajustes','Motivo'].map(h=>el('th',{textContent:h}))),...t.plan.blocks.map(b=>el('tr',{},el('td',{textContent:b.category}),el('td',{textContent:b.model+(b.off?' (desligado)':'')}),el('td',{textContent:b.knobs.map(k=>`${k.name} ${k.value}`).join(', ')}),el('td',{className:'mut',textContent:b.why+(b.confidence!=null?` (confiança ${b.confidence})`:'')})))))}
 $('tone').onchange=()=>{plan();edload()};
-/* editor do timbre */
-let CAT=null,ed=null,edTone=null,saveT=0,paramT={};
-async function cat(){if(!CAT){CAT=await post('catalog');$('addc').replaceChildren(...Object.keys(CAT).map(c=>el('option',{value:c,textContent:c})));addm()}return CAT}
-function addm(){}
+/* o editor do timbre fica em room.js (Sala de timbre) */
 const model=(c,n)=>CAT?.[c]?.models.find(m=>m.name===n);
-async function edload(){const t=lib.tones.find(t=>t.name===$('tone').value);if(!t){ed=null;edTone=null;$('ed').replaceChildren();return}
-  if(edTone===t.name&&ed)return draw2();edTone=t.name;ed=structuredClone(t.plan.blocks);await cat();draw2()}
-function persist(relisten){clearTimeout(saveT);saveT=setTimeout(async()=>{try{if(relisten&&listening())await post('tone/listen',{tone:edTone,blocks:ed});else await post('tone/save',{tone:edTone,blocks:ed})}catch(e){say(e.message,1)}},relisten?50:600)}
-const listening=()=>S.audition&&S.audition.tone===edTone;
-function knob(i,p,v){const b=ed[i];let k=b.knobs.find(k=>k.index===p.i);if(!k){k={index:p.i,name:p.name,value:v};b.knobs.push(k)}k.value=v;persist(false);
-  if(listening()){clearTimeout(paramT[i+'.'+p.i]);paramT[i+'.'+p.i]=setTimeout(()=>post('tone/param',{slot:i,index:p.i,value:v}).catch(e=>say(e.message,1)),120)}}
 const svg=(c,m,s)=>{const t=document.createElement('template');t.innerHTML=gearIcon(c,m,s);return t.content.firstChild};
-const short=t=>(t||'').replace(/^(Based on|Inspired by)\s+(the\s+)?(legendary|famous|classic|vintage)?\s*/i,'').replace(/[®™*]/g,'').slice(0,70);
-function picker(c,cur,done){const box=el('div',{className:'pick',role:'dialog'}),q=el('input',{type:'text',placeholder:'Buscar modelo ou equipamento real…',className:'grow'}),grid=el('div',{className:'grid'});
-  const fill=()=>{const f=q.value.toLowerCase();grid.replaceChildren(...CAT[c].models.filter(m=>!f||(m.label+' '+m.based_on).toLowerCase().includes(f)).map(m=>el('button',{className:m.name===cur?'on':'',title:m.based_on,onclick(){box.remove();done(m.name)}},svg(c,m,40),el('b',{textContent:m.label}),el('small',{textContent:short(m.based_on)}))))};
-  q.oninput=fill;box.append(el('header',{},el('b',{textContent:c}),q,el('button',{textContent:'Fechar',onclick:()=>box.remove()})),grid);document.body.append(box);fill();q.focus();
-  box.onkeydown=e=>{if(e.key==='Escape')box.remove()}}
-function draw2(){if(!ed||!CAT)return;
-  $('chain').replaceChildren(el('span',{className:'arr',textContent:'guitarra →'}),...ed.flatMap((b,i)=>{const m=model(b.category,b.model)||{name:b.model};return[el('button',{title:`${b.category}: ${m.label||b.model}`,onclick:()=>document.getElementById('blk'+i)?.scrollIntoView({block:'center',behavior:'smooth'})},svg(b.category,m,30),el('span',{textContent:m.label||b.model})),el('span',{className:'arr',textContent:'→'})]}),el('span',{className:'arr',textContent:'saída'}));
-  $('ed').replaceChildren(...ed.map((b,i)=>{const m=model(b.category,b.model),sel=el('button',{className:'grow',style:'text-align:left',title:m?.based_on||'',textContent:(m?.label||b.model)+'  ▾',onclick:()=>picker(b.category,b.model,n=>{b.model=n;b.knobs=[];draw2();persist(true)})});
-  const mv=(d)=>{const j=i+d;if(j<0||j>=ed.length)return;[ed[i],ed[j]]=[ed[j],ed[i]];draw2();persist(true)};
-  const head=el('header',{},svg(b.category,m||{name:b.model},28),el('b',{textContent:b.category}),sel,el('button',{textContent:'↑',title:'Antes na corrente',onclick:()=>mv(-1)}),el('button',{textContent:'↓',title:'Depois na corrente',onclick:()=>mv(1)}),el('button',{textContent:'Remover',onclick:()=>{ed.splice(i,1);draw2();persist(true)}}));
-  const kn=el('div',{className:'kn'},...(m?.params||[]).map(p=>{const k=b.knobs.find(k=>k.index===p.i),v=k?k.value:p.def,o=el('output',{textContent:+v.toFixed(2)}),lb=el('label',{className:k?'set':'',title:p.name},el('span',{textContent:p.name}),el('input',{type:'range',min:p.min,max:p.max,step:p.step||1,value:v,oninput(e){const x=+e.target.value;o.textContent=+x.toFixed(2);lb.className='set';knob(i,p,x)}}),o);return lb}));
-  return el('div',{className:'blk',id:'blk'+i},head,kn,el('div',{className:'hint',textContent:[short(m?.based_on),b.why].filter(Boolean).join(' · ')}))}));
-  $('add').disabled=ed.length>=12||!!S.job}
-$('add').onclick=()=>{if(!ed)return;if(ed.length>=12)return say('A Ampero tem 12 slots.',1);const c=$('addc').value;picker(c,null,n=>{ed.push({category:c,model:n,knobs:[]});draw2();persist(true)})};
+const short=t=>(t||'').trim().replace(/^(Based on|Inspired by)\s+(the\s+)?(legendary|famous|classic|vintage)?\s*/i,'').replace(/[®™*]/g,'').slice(0,70);
+let CAT=null,ed=null,edTone=null;
+const listening=()=>S.audition&&S.audition.tone===edTone;
+async function cat(){return CAT=CAT||await post('catalog')}
 $('search').onclick=()=>{const b=$('search');if(!b.dataset.arm){b.dataset.arm=1;const t=b.textContent;b.textContent='Vai assumir a pedaleira ~4 min. Clique de novo';setTimeout(()=>{delete b.dataset.arm;b.textContent=t},6000);return}delete b.dataset.arm;b.textContent='Amp, ganho, caixa e EQ (~4 min)';go('tone/search',{tone:$('tone').value,take:$('mtake').value,amps:$('samps').value.split(',')})};
-$('tlisten').onclick=async()=>{if(listening())return go('tone/stop');if(!ed)return;clearTimeout(saveT);go('tone/listen',{tone:edTone,blocks:ed})};
-function lstate(){const l=listening();$('tlisten').textContent=l?'Parar de ouvir':'Ouvir na pedaleira';$('tlisten').className=l?'':'pri';$('lstate').textContent=l?`Tocando no ${S.audition.slot}, sem salvar. Ajuste à vontade.`:''}
+function lstate(){const l=listening();$('tlisten').textContent=l?'Parar de ouvir':'Ouvir na pedaleira';$('lstate').textContent=l?`Tocando no ${S.audition.slot}, sem salvar. Ajuste à vontade.`:''}
 function mres(m){$('mres').replaceChildren();if(!m)return;const n={cab:'Melhor caixa de fábrica + EQ',ir:'Melhor IR + EQ',antes:'Como estava'};
   $('mres').append(el('table',{},el('tr',{},...['','Modelo','Distância medida'].map(h=>el('th',{textContent:h}))),...['antes','cab','ir'].filter(k=>m.real[k]).map(k=>el('tr',{},el('td',{textContent:n[k]}),el('td',{textContent:m.real[k].label}),el('td',{textContent:m.real[k].measured.toFixed(1)+' dB'})))),
   el('p',{className:'hint',textContent:(m.tie?'Caixa e IR empatam. ':'')+`Menor é mais parecido. A própria gravação varia ${m.repeatability.toFixed(1)} dB entre as metades, então diferenças menores que isso não significam nada. Compara só o equilíbrio de frequências, de 100 Hz a 6 kHz.`}))}
@@ -808,24 +812,7 @@ es.addEventListener('message',()=>{for(const b of['pread','pbackup','iread'])$(b
   if(o.patches){PT=o.patches;cat().then(pdraw);pstat(PT.live)}else if(o.info){idraw(o.info);pstat(!!o.info.firmware)}else if(o.slots){pstat(true)}else if(o.backup_done){say(o.backup_done);go('patches/list')}});
 function pstat(on){$('pdot').className=on?'on':'';$('pstat').textContent='pedaleira: '+(on?'conectada':'não encontrada')}
 
-/* ===== knobs giratorios (arrastar para cima/baixo, roda do mouse, duplo clique volta ao padrao) ===== */
-function knobSVG(f){const a0=-135,a=a0+270*f,r=19,c=23,pt=d=>[c+r*Math.sin(d*Math.PI/180),c-r*Math.cos(d*Math.PI/180)];const[x0,y0]=pt(a0),[x1,y1]=pt(a),e=pt(135);
-  return `<svg viewBox="0 0 46 46"><defs><radialGradient id="kb" cx=".5" cy=".5" r=".5"><stop offset=".55" stop-color="#2b2b2d"/><stop offset=".8" stop-color="#151516"/><stop offset="1" stop-color="#050505"/></radialGradient>`+
-    `<radialGradient id="kt" cx=".42" cy=".36" r=".7"><stop offset="0" stop-color="#4a4a4e"/><stop offset=".5" stop-color="#232325"/><stop offset="1" stop-color="#0d0d0e"/></radialGradient></defs>`+
-    `<path d="M${x0} ${y0} A${r} ${r} 0 1 1 ${e[0]} ${e[1]}" stroke="#3a332c" stroke-width="2.4" fill="none" stroke-linecap="round"/>`+
-    (f>0?`<path d="M${x0} ${y0} A${r} ${r} 0 ${270*f>180?1:0} 1 ${x1} ${y1}" stroke="#f2a541" stroke-width="2.4" fill="none" stroke-linecap="round"/>`:'')+
-    `<circle cx="23" cy="23" r="15.5" fill="url(#kb)"/><circle cx="23" cy="23" r="12" fill="url(#kt)" stroke="#000" stroke-width=".6"/>`+
-    `<ellipse cx="19" cy="17" rx="6" ry="3" fill="#fff" opacity=".07" transform="rotate(-30 19 17)"/>`+
-    `<line x1="${23+3*Math.sin(a*Math.PI/180)}" y1="${23-3*Math.cos(a*Math.PI/180)}" x2="${23+11.5*Math.sin(a*Math.PI/180)}" y2="${23-11.5*Math.cos(a*Math.PI/180)}" stroke="#f4f4f2" stroke-width="1.8" stroke-linecap="round"/></svg>`}
-function knobify(root){for(const inp of root.querySelectorAll('.kn input[type=range]')){if(inp._knob)continue;const k=el('div',{className:'knob',tabIndex:0,role:'slider'});inp._knob=k;inp.before(k);
-  const lo=+inp.min,hi=+inp.max,st=+inp.step||1,def=+inp.value;const paint=()=>{const f=(inp.value-lo)/(hi-lo||1);k.innerHTML=knobSVG(Math.max(0,Math.min(1,f)));k.setAttribute('aria-valuenow',inp.value)};
-  const set=v=>{v=Math.max(lo,Math.min(hi,Math.round(v/st)*st));if(+inp.value===v)return;inp.value=v;paint();inp.dispatchEvent(new Event('input',{bubbles:true}))};
-  k.onpointerdown=e=>{k.setPointerCapture(e.pointerId);const y=e.clientY,v0=+inp.value;k.onpointermove=m=>set(v0+(y-m.clientY)*(hi-lo)/160*(m.shiftKey?.2:1));k.onpointerup=()=>k.onpointermove=null};
-  k.onwheel=e=>{e.preventDefault();set(+inp.value-Math.sign(e.deltaY)*Math.max(st,(hi-lo)/50))};k.ondblclick=()=>set(def);
-  k.onkeydown=e=>{const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(d){e.preventDefault();set(+inp.value+d*Math.max(st,(hi-lo)/50))}};paint()}}
-{const d2=draw2;draw2=function(){d2();knobify($('ed'))}}
-{const r0=refresh;refresh=async function(...a){const x=await r0(...a);if(!$('timbre').hidden)edload();steps();return x}}
-if(!$('timbre').hidden&&lib.tones.length)edload();
+{const r0=refresh;refresh=async function(...a){const x=await r0(...a);if(window.edload&&(!$('timbre').hidden||!$('sala').hidden))edload();steps();return x}}
 /* transporte */
 const STEPN={musica:'1 MÚSICA',timbre:'2 TIMBRE',gravar:'3 GRAVAR',final:'4 FINALIZAR'};
 function lcd(){const n=location.hash.slice(1)||'musica';$('lstep').textContent=STEPN[n]||(PAGE[n]?.[1]||'').toUpperCase();
@@ -965,7 +952,8 @@ if(['#nam','#ir'].includes(location.hash))t3load();
 $('fullbk').onclick=()=>{if(confirm('Fazer o backup completo da Ampero agora?\n\nSalva os 300 patches (lê um por um: leva uns 3 min), as listas de NAM, IR e Sound Clone, as configurações globais e os arquivos do ToneCraft em backups/completo-<data>.\n\nLer um patch seleciona ele na pedaleira: edições não salvas se perdem. No fim ela volta ao patch atual. Não toque na pedaleira durante o backup.'))go('pedal/fullbackup')};
 es.addEventListener('message',()=>{$('fullbk').disabled=S.rec!=='idle'||!!S.job});
 /* abre na tela do endereco so depois de tudo definido (antes quebrava ao abrir direto em #nam/#ir) */
-tab(location.hash.slice(1)||'musica');
 </script>
+<script src="/ui/room.js"></script>
+<script>tab(location.hash.slice(1)||'musica')</script>
 </body>
 </html>

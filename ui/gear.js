@@ -112,6 +112,24 @@
     return s;
   }
   function eq() { let s = `<rect x="3" y="12" width="34" height="34" rx="3" fill="#1e1f22"/>`; [0.3, .6, .45, .2, .7, .5, .35].forEach((v, i) => { const x = 7 + i * 4.4; s += `<line x1="${x}" y1="16" x2="${x}" y2="42" stroke="#555"/><rect x="${x - 1.6}" y="${16 + v * 24}" width="3.2" height="3" fill="#ddd"/>`; }); return s; }
+  /* Aparencia de um modelo (forma, cores, falantes) para a Sala de timbre desenhar o equipamento em tamanho grande. */
+  window.gearLook = function (category, m) {
+    const txt = `${m.name} ${m.based_on || ''}`, find = d => A.find(a => a[0].test(txt)) || d;
+    const n = /(\d)x(\d+)/.exec(m.name);
+    if (category === 'CAB' || category === 'IR') {
+      const [, tolex, , grille] = find([0, '#1b1b1d', '', '#34312d']);
+      return {kind: 'cab', tolex, grille, speakers: n ? +n[1] : 1, inches: n ? +n[2] : 12, acoustic: /Dreadnought|Jumbo|Orchestral|Auditorium|Bird|acoustic/i.test(txt)};
+    }
+    if (category === 'NAM' || category === 'CLONE') return {kind: 'amp', tolex: '#23262b', panel: '#2f6f60', grille: '#26282c', combo: !!m.nam?.full_rig, capture: category === 'NAM' ? 'NAM' : 'CLONE'};
+    if (category === 'AMP' || category === 'PRE AMP') {
+      const [, tolex, panel, grille, combo] = find([0, '#1b1b1d', '#9a9a9a', '#3a3a3a', 0]);
+      return {kind: 'amp', tolex, panel, grille, combo: category === 'AMP' && !!combo, rack: category === 'PRE AMP'};
+    }
+    if (category === 'EQ') return {kind: 'pedal', shape: 'eq', body: '#23262b', accent: '#8fb7d9'};
+    if (category === 'VOL') return {kind: 'pedal', shape: 'wah', body: '#2b2d33', accent: '#999'};
+    const [, shape, body, accent] = P.find(p => p[0].test(txt)) || [0, 'box', '#4a4f57', '#ccc'];
+    return {kind: 'pedal', shape, body, accent};
+  };
   window.gearIcon = function (category, m, size = 40) {
     const txt = `${m.name} ${m.based_on || ''}`; const nk = (m.params || []).length || 3; let body = '';
     if (category === 'AMP' || category === 'PRE AMP') {

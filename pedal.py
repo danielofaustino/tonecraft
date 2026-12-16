@@ -209,6 +209,43 @@ def nam_output_from_meta(name, target=-18.0):
     return None if l is None else round(max(-OUTPUT_TRIM_MAX, min(OUTPUT_TRIM_MAX, target - float(l))), 1)
 
 
+def nam_profiles():
+    """{slot: {"name", "levels": {Input: dBFS}}} medido por `guitartone nams` (nams.json); {} sem medicao."""
+    f = LOCAL.with_name("nams.json")
+    try: d = json.loads(f.read_text())
+    except (OSError, ValueError): return {}
+    names = d.get("names", {})
+    return {int(s): {"name": names.get(s, "").strip(), "levels": {float(g): v["level_db"] for g, v in by.items()}}
+            for s, by in d.get("profiles", {}).items() if by}
+
+
+def nam_output(slot, name, gain=0.0, profiles=None):
+    """Output (dB) para este NAM tocar no volume dos outros. Devolve (dB, "medido" | "arquivo") ou (None, None).
+    Medido vale mais que o loudness do .nam: cobre todos os slots e usa a mesma regua. So vale se o slot ainda tem o mesmo NAM."""
+    prof = nam_profiles() if profiles is None else profiles
+    p = prof.get(slot)
+    if p and p["name"] == (name or "").strip():
+        at = lambda by, g: by[min(by, key=lambda x: abs(x - g))]
+        ref = sorted(at(q["levels"], 0.0) for q in prof.values())
+        v = ref[len(ref) // 2] - at(p["levels"], gain)
+        return round(max(-OUTPUT_TRIM_MAX, min(OUTPUT_TRIM_MAX, v)), 1), "medido"
+    v = nam_output_from_meta(name)
+    return (None, None) if v is None else (v, "arquivo")
+
+
+def nam_card(slot, name, profiles=None):
+    """O que a interface mostra (e aplica) quando voce escolhe este NAM."""
+    inp, why, _ = nam_input(name)
+    out, src = nam_output(slot, name, inp, profiles)
+    meta, warn = nam_meta(name), []
+    if why is None:
+        warn.append("O arquivo não diz com que nível de entrada foi capturado. Se soar limpo ou sujo demais, ajuste o Input de ouvido.")
+    if src is None:
+        warn.append("Sem volume conhecido: rode a medição dos NAM ou ajuste o Output de ouvido.")
+    return {"slot": slot, "name": name, "calibrated": why is not None, "input": inp, "input_dbu": meta.get("input_level_dbu"),
+            "output": out, "output_src": src, "full_rig": nam_full_rig(name), "warn": warn}
+
+
 def tone3000_queries(gain_class, based_on=""):
     q = [based_on] if based_on else []
     return [{"family": f, "url": "https://www.tone3000.com/search?query=" + f.replace(" ", "+")} for f in (*q, *NAM_FAMILIES[gain_class])]
