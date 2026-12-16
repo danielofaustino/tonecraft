@@ -1,0 +1,36 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  Language: write all artifacts in English. CHANGELOG.md entries and commit messages are in English too.
+  Text shown in the app stays in Brazilian Portuguese; quote it as it appears on screen.
+
+  The user is a guitarist: describe changes by what they hear and see, not by code.
+
+  Pedal (Hotone Ampero II Stage), facts in docs/device.md
+  - A wrong command hangs it until it is unplugged. Everything goes through guitartone, never raw SysEx; firmware V1.7.0 only;
+    the ampero2 library is not modified.
+  - Write only to an empty slot, or with confirmation for that slot; back up before and read back after.
+  - Reading a patch selects it and drops unsaved edits. Edits only work on scene 1.
+  - There is one pedal and it plays in real time: measuring time is the number of listens times the length of the clip.
+    Faster means fewer or shorter listens; threads do not help.
+
+  The repository is public: no people's names, e-mails, third-party audio, backups, tones or local settings.
+
+rules:
+  proposal:
+    - Say which real annoyance in use this solves and, when it is about speed, the time measured today and the time expected
+    - Always state what is out of scope
+  specs:
+    - Requirements that depend on the pedal, the network or the disk say what happens when it fails
+  design:
+    - Keep what was measured on the pedal apart from what is assumed
+  tasks:
+    - Whatever can be tested without the pedal gets a case in tests/validate_*.py
+    - A change that talks to the pedal has a task to try it on the real Ampero, in an empty slot; simulated does not count as tested
+    - Add a CHANGELOG.md entry; update README and docs/device.md when behaviour or a measured fact changes
+
+operations:
+  archive:
+    guidance:
+      - Check that CHANGELOG.md has an entry for the change before archiving
