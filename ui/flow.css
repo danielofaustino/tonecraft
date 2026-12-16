@@ -22,6 +22,8 @@ small.hot,.resume small.hot,.tonerow small.hot,.pcard small.hot{color:var(--acc)
 .ptools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}#pgrid{margin-top:16px}#pinfo:empty{display:none}.pfoot{margin-top:22px}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:10px}
 .pcard{display:grid;align-content:start;gap:2px;text-align:left;border-radius:var(--r2);background:var(--panel);padding:13px 15px;min-height:96px;min-width:0}.pcard:hover:not(:disabled){background:var(--panel2)}
+.pcell{position:relative;display:grid;min-width:0}.pcell .pcard small:first-child{padding-right:30px}
+.star{position:absolute;top:4px;right:4px;width:36px;min-height:36px;padding:0;display:grid;place-items:center;background:none;color:var(--mut);font-size:1.125rem;line-height:1}.star:hover:not(:disabled){background:none;color:var(--ink)}.star[aria-pressed=true]{color:var(--acc)}
 .pcard b{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pcard small{color:var(--mut);font-size:.8125rem;font-weight:500}.pcard .icons{margin-top:8px}
 .pcard.blank{background:none;box-shadow:inset 0 0 0 1px var(--line)}.pcard.blank b{color:var(--mut)}.pcard.cur{box-shadow:inset 0 0 0 2px var(--acc)}.pcard.wait{opacity:1!important;box-shadow:inset 0 0 0 2px var(--acc)}
 /* dialogos: nascem do botao que os abriu e voltam para ele */

@@ -69,6 +69,7 @@ Atalhos: `←` `→` troca de equipamento, `Espaço` liga/desliga, `A` e `B` com
 - **Cenas:** a Ampero só aceita edição pela cena 1. Ao salvar, as cenas que tinham o mesmo ajuste da cena 1 mudam junto; as que
   têm ajuste próprio ficam como estavam, e a tela diz quais são antes de salvar.
 - **Pedal de expressão:** o volume que está no pedal aparece com o valor salvo no patch, e a posição do pedal nunca é gravada.
+- **Favoritos:** a estrela de cada patch leva ele para o filtro Favoritos. Fica no computador (`config.json`) e vale para o slot.
 - Com a pedaleira desligada, os patches abrem pelo último backup completo e os ajustes ficam guardados no computador.
 
 ## Ajuste fino

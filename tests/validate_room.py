@@ -81,5 +81,19 @@ with tempfile.TemporaryDirectory() as td:
     finally: ui.gr.ROOT = root
 check(raises(lambda: ui.api("tone/live", {"tone": "x", "blocks": []})), "edicao ao vivo sem timbre tocando e recusada")
 
+# ---------- favoritos ----------
+with tempfile.TemporaryDirectory() as td:
+    cfg, ui.gr.CONFIG = ui.gr.CONFIG, Path(td) / "config.json"
+    try:
+        ui.gr.CONFIG.write_text('{"camera": "x"}'); fav = lambda p, on: ui.api("patch/fav", {"patch": p, "on": on})["favs"]
+        fav("A10-1", True); fav("A2-3", True)
+        check(fav("A2-3", True) == ["A2-3", "A10-1"], "favoritos na ordem da pedaleira, sem repetir")
+        check(fav("A10-1", False) == ["A2-3"] and json.loads(ui.gr.CONFIG.read_text()) == {"camera": "x", "fav_patches": ["A2-3"]}, "tirar a estrela guarda o resto da configuracao")
+        check(raises(lambda: fav("A99-1", True)), "patch que nao existe e recusado")
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(8) as ex: list(ex.map(lambda i: fav(f"A{i}-1", True), range(1, 41)))
+        check(len(ui.gr.cfg()["fav_patches"]) == 41, "varios cliques ao mesmo tempo: nenhum se perde")
+    finally: ui.gr.CONFIG = cfg
+
 print(f"\n{'TUDO OK' if not FAIL else f'{len(FAIL)} FALHA(S)'}")
 sys.exit(1 if FAIL else 0)

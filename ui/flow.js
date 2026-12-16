@@ -84,19 +84,28 @@ $('gopen').onclick = () => TONE && S.audition ? tab('sala') : pstat.on ? openPat
 /* ---------- patches da pedaleira ---------- */
 let pview = 'som', tried = null;
 const linked = lab => lib.tones.find(t => t.plan.source?.patch === lab);
+/* favoritos: ficam no config.json do computador e seguem o slot, nao o som */
+const favs = () => lib.config.fav_patches || [], isFav = lab => favs().includes(lab);
+function star(x) {
+  const b = el('button', {className: 'star'}), paint = () => { const on = isFav(x.label); b.textContent = on ? '★' : '☆'; b.setAttribute('aria-pressed', on); b.title = on ? 'Tirar dos favoritos' : 'Marcar como favorito' }; b.setAttribute('aria-label', `Favorito: ${x.label} ${x.name || x.backup_name || ''}`.trim());
+  b.onclick = async () => { b.disabled = true; try { lib.config.fav_patches = (await post('patch/fav', {patch: x.label, on: !isFav(x.label)})).favs } catch (e) { say(e.message, 1) } b.disabled = false; paint(); if (pview === 'fav') patchesDraw(); openBox.d?.favs() };
+  paint(); return b;
+}
+const patchCell = (x, done) => el('div', {className: 'pcell'}, patchCard(x, done), star(x));
+const noFav = 'Nenhum favorito ainda. Clique na estrela de um patch para ele aparecer aqui.';
 function patchCard(x, done) {
   const t = linked(x.label), hot = t && draftOf(t), b = el('button', {className: 'pcard' + (x.blank ? ' blank' : '') + (x.label === PT.current ? ' cur' : ''), disabled: !!S.job, onclick: () => { done?.(); x.blank ? newBox(x.label) : openPatch(x.label) }},
     el('small', {textContent: x.label + (x.label === PT.current ? ' · na pedaleira agora' : '')}), el('b', {textContent: x.blank ? 'vazio' : x.name || x.backup_name || 'sem nome'}), x.blank ? el('small', {textContent: 'montar um aqui'}) : icons(x.chain || []));
   if (hot) b.append(el('small', {className: 'hot', textContent: 'ajustes não salvos'})); if (pend0?.label === x.label) { b.classList.add('wait'); b.append(el('small', {className: 'hot', textContent: 'abrindo…'})) }
   return b;
 }
-const patchList = (f, v) => PT.patches.filter(x => (f ? true : v === 'som' ? !x.blank : v === 'vazio' ? x.blank : true) && (!f || (x.label + ' ' + (x.name || x.backup_name || '')).toLowerCase().includes(f)));
+const patchList = (f, v) => PT.patches.filter(x => (f ? true : v === 'som' ? !x.blank : v === 'vazio' ? x.blank : v === 'fav' ? isFav(x.label) : true) && (!f || (x.label + ' ' + (x.name || x.backup_name || '')).toLowerCase().includes(f)));
 function patchesDraw() {
   for (const b of ['pread', 'pbackup']) $(b).disabled = S.rec !== 'idle' || !!S.job;
   $('pnow').hidden = !pstat.on; if (!PT) { $('pinfo').textContent = S.job ? 'Lendo a lista…' : ''; return }
   const day = d => `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`, bk = PT.backup && /(\d{8})/.exec(PT.backup)?.[1];
   $('pinfo').textContent = PT.live ? '' : bk ? `Pedaleira desligada: estes são os patches do backup de ${day(bk)}. Dá para abrir e ajustar; para ouvir e salvar, ligue a Ampero.` : 'Pedaleira desligada e nenhum backup completo ainda. Ligue a Ampero e atualize a lista.';
-  const list = patchList($('pfilter').value.trim().toLowerCase(), pview); $('pgrid').replaceChildren(...list.map(x => patchCard(x))); if (!list.length) $('pgrid').textContent = 'Nenhum patch com esse filtro.';
+  const list = patchList($('pfilter').value.trim().toLowerCase(), pview); $('pgrid').replaceChildren(...list.map(x => patchCell(x))); if (!list.length) $('pgrid').textContent = pview === 'fav' && !$('pfilter').value.trim() ? noFav : 'Nenhum patch com esse filtro.';
 }
 function needPatches() {        // le sozinho ao entrar, e de novo quando a pedaleira e ligada
   if (S.job || S.rec !== 'idle' || tried === !!pstat.on || PT && PT.live === !!pstat.on) return; tried = !!pstat.on; go('patches/list');
@@ -124,15 +133,15 @@ function openBox() {
   d.head.insertBefore(q, d.head.lastChild); q.setAttribute('aria-label', 'Buscar timbre');
   const fill = () => {
     const f = q.value.trim().toLowerCase(), b = (t, on, fn) => { const x = el('button', {textContent: t, onclick: fn}); if (on != null) x.setAttribute('aria-pressed', on); return x };
-    side.replaceChildren(b('Patches da Ampero', v === 'patches', () => { v = 'patches'; fill() }), b('Meus timbres', v === 'mine', () => { v = 'mine'; fill() }), el('hr'), b('Montar do zero…', null, () => { d.close(); newBox() }), b('Clonar de um vídeo…', null, () => { d.close(); tab('clonar') }));
-    if (v === 'patches') { if (!PT) { gr.className = 'gr2'; gr.textContent = 'Lendo a lista de patches…'; needPatches(); return } gr.className = 'gr2 pgrid'; const l = patchList(f, 'som'); gr.replaceChildren(...l.map(x => patchCard(x, d.close))); if (!l.length) gr.textContent = 'Nenhum patch com esse nome.'; return }
+    side.replaceChildren(b('Patches da Ampero', v === 'patches', () => { v = 'patches'; fill() }), b('Favoritos', v === 'fav', () => { v = 'fav'; fill() }), b('Meus timbres', v === 'mine', () => { v = 'mine'; fill() }), el('hr'), b('Montar do zero…', null, () => { d.close(); newBox() }), b('Clonar de um vídeo…', null, () => { d.close(); tab('clonar') }));
+    if (v !== 'mine') { if (!PT) { gr.className = 'gr2'; gr.textContent = 'Lendo a lista de patches…'; needPatches(); return } gr.className = 'gr2 pgrid'; const l = patchList(f, v === 'fav' ? 'fav' : 'som'); gr.replaceChildren(...l.map(x => patchCell(x, d.close))); if (!l.length) gr.textContent = v === 'fav' && !f ? noFav : 'Nenhum patch com esse nome.'; return }
     const l = lib.tones.filter(t => !f || toneName(t.name).toLowerCase().includes(f) || plain(t.name).toLowerCase().includes(f)); gr.className = 'gr2 tones';
     gr.replaceChildren(...l.map(t => { const tr = el('button', {className: 'trash', textContent: 'Tirar da lista', onclick: async () => { if (!tr.dataset.arm) { tr.dataset.arm = 1; tr.textContent = 'Tirar mesmo?'; setTimeout(() => { delete tr.dataset.arm; tr.textContent = 'Tirar da lista' }, 4000); return }
         try { if (t.name === edTone) { await flush(); ed = null; edTone = null } await post('tone/trash', {tone: t.name}); await refresh(); fill(); say('Saiu da lista. O arquivo ficou em tones/.lixeira; o patch na pedaleira não muda.') } catch (e) { say(e.message, 1) } }});
       return el('div', {className: 'tonerow' + (t.name === edTone ? ' on' : '')}, el('button', {className: 'main', onclick: () => { d.close(); open1(t.name) }}, el('b', {textContent: toneName(t.name)}), el('small', {className: draftOf(t) ? 'hot' : '', textContent: toneFrom(t)}), icons(t.plan.blocks)), tr) }));
     if (!l.length) gr.textContent = f ? 'Nenhum timbre com esse nome.' : 'Nada aqui ainda. O que você clonar, montar ou abrir da pedaleira aparece nesta lista.';
   };
-  d.fill = () => { if (v === 'patches') fill() }; d.onclose = () => openBox.d = null; openBox.d = d; q.oninput = fill; fill(); q.focus();
+  d.fill = () => { if (v !== 'mine') fill() }; d.favs = () => { if (v === 'fav') fill() }; d.onclose = () => openBox.d = null; openBox.d = d; q.oninput = fill; fill(); q.focus();
 }
 
 /* ---------- novo ---------- */

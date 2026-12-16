@@ -265,6 +265,20 @@ def patch_label(v):
     return v
 
 
+FAVS = threading.Lock()         # dois cliques seguidos: cada um le o que o outro gravou
+
+
+def favorite(label, on):
+    """Estrela de um patch. Fica no config.json deste computador (entra no backup completo); na pedaleira nada muda."""
+    label = patch_label(label)
+    with FAVS:
+        c = json.loads(gr.CONFIG.read_text()) if gr.CONFIG.exists() else {}
+        favs = [x for x in c.get("fav_patches", []) if x != label] + ([label] if on else [])
+        c["fav_patches"] = sorted(favs, key=lambda x: [int(n) for n in x[1:].split("-")])
+        tmp = gr.CONFIG.with_suffix(".tmp"); tmp.write_text(json.dumps(c, indent=1)); tmp.replace(gr.CONFIG)
+    return {"favs": c["fav_patches"]}
+
+
 def search(q):
     q = (q or "").strip()[:200]
     if not q: raise Fail("digite uma busca ou cole um link")
@@ -584,6 +598,7 @@ def api(path, b):
         return {k: r[k] for k in ("bpm", "alternatives", "variation", "min_bpm", "max_bpm")}
     if path == "search": return search(b.get("q"))
     if path == "library": return library()
+    if path == "patch/fav": return favorite(b.get("patch"), b.get("on") is True)
     if path == "wave": return wave(safe(gr.TAKES, b.get("take")))
     if path == "download":
         if not re.fullmatch(r"[A-Za-z0-9_-]{11}", b.get("id", "")): raise Fail("video invalido")
