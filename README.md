@@ -6,6 +6,19 @@ guitarrista para facilitar a vida de quem usa a Ampero II Stage na saga dos timb
 > Projeto independente: não é afiliado, patrocinado nem aprovado pela Hotone nem pelo TONE3000.
 > "Hotone" e "Ampero" são marcas dos seus donos. Use por sua conta e risco e faça um backup oficial antes.
 
+## Comece pelo que você quer fazer
+
+![Tela inicial](docs/img/inicio.png)
+
+Nada precisa ser feito em sequência. Cada caminho começa e termina sozinho:
+
+- **Ajustar um patch:** abra qualquer um dos 300 patches, ou o que está tocando agora, gire os knobs ouvindo e grave.
+- **Clonar o som de um vídeo:** escolha a música e o trecho; o timbre abre montado para você ajustar.
+- **Montar do zero:** comece de um limpo, crunch, drive ou da sala vazia, e grave num slot vazio.
+- **Gravar um vídeo tocando:** usa o som que já está na pedaleira, seja qual for.
+
+Os três primeiros acabam na mesma tela, a **Sala de timbre**.
+
 ## O que ele faz
 
 - **Criar um timbre a partir de uma música:** busque no YouTube ou use um arquivo, escolha o trecho do solo, e o ToneCraft
@@ -13,6 +26,7 @@ guitarrista para facilitar a vida de quem usa a Ampero II Stage na saga dos timb
   Hotone ou um modelo **NAM A2**, caixa ou IR, EQ, delay, reverb e gate. Cada escolha vem com o motivo e uma confiança (0–1).
 - **Ouvir na pedaleira sem salvar**, ajustar nos knobs da tela e, só quando você pedir, gravar o patch (com backup antes
   e conferência depois).
+- **Editar os patches da pedaleira** (novo): abre, mostra o que muda em cada cena e grava só as diferenças, mantendo cenas, footswitches e MIDI.
 - **Sala de timbre** (novo): amp, caixa e pedais em tela cheia, como se você estivesse na frente da caixa.
 - **Ajuste fino** (novo): diga o que falta no som e o ToneCraft gira os knobs medindo o resultado.
 - **Aproximar da gravação por reamp:** toca o seu sinal seco pela Ampero e escolhe caixa/IR, EQ e o NAM mais parecido.
@@ -41,7 +55,20 @@ A corrente inteira na sua frente, na ordem do sinal, com equipamentos desenhados
 |---|---|
 | ![Sala de timbre](docs/img/sala.png) | ![Delay de perto](docs/img/perto.png) |
 
-Atalhos: `←` `→` troca de equipamento, `Espaço` liga/desliga, `A` e `B` comparam, `T` marca o tempo, `Ctrl+Z` desfaz, `Esc` volta.
+Atalhos: `←` `→` troca de equipamento, `Espaço` liga/desliga, `A` e `B` comparam, `T` marca o tempo, `O` abre outro timbre, `Ctrl+Z` desfaz, `Esc` volta.
+
+### Editar um patch que já está na pedaleira
+
+| O patch aberto, com os valores de cada cena | Gravar: o que muda, e onde |
+|---|---|
+| ![Patch na Sala](docs/img/patch-na-sala.png) | ![Gravar na pedaleira](docs/img/gravar-patch.png) |
+
+- O ToneCraft manda **só o que você mudou**. Cenas, footswitches, pedal de expressão, MIDI e andamento continuam no patch.
+- Atualize o próprio patch, salve uma cópia num slot vazio ou grave por cima de outro (com confirmação). O conteúdo anterior do
+  slot vai para `backups/`, e a gravação é lida de volta e conferida.
+- **Limite das cenas:** a Ampero só aceita edição pela cena 1, e o valor de um knob vale para as 5. Quando o knob tinha
+  valores diferentes por cena, a tela avisa antes de gravar.
+- Com a pedaleira desligada, os patches abrem pelo último backup completo e os ajustes ficam guardados no computador.
 
 ## Ajuste fino
 
@@ -57,11 +84,9 @@ corrente*, calcula o ajuste, mede de novo e fica com a melhor leitura.
 
 ## Outras telas
 
-![Tour pelo ToneCraft](docs/img/tour.gif)
-
-| Timbre: o plano e o motivo de cada escolha | NAM Manager com recomendações |
+| **Clonar de um vídeo** | **NAM Manager** com recomendações |
 |---|---|
-| ![Timbre](docs/img/timbre.png) | ![NAM Manager](docs/img/nam.png) |
+| ![Clonar](docs/img/clonar.png) | ![NAM Manager](docs/img/nam.png) |
 | **Patches** (os 300, com os blocos de cada um) | **Ampero II Stage** (painel virtual, DSP medido) |
 | ![Patches](docs/img/patches.png) | ![Ampero II Stage](docs/img/info.png) |
 | **Guitarras** (escolha pelo desenho) | **Aprender** (timbragem para palco e gravação) |
@@ -91,7 +116,8 @@ patches com conferência, medição de caixas/IR e dos NAM por reamp, DSP medido
 em `docs/resultados-2026-12-03.md`; fatos e limites da pedaleira em `docs/device.md`. Windows ainda não (o áudio usa PipeWire).
 
 **Ainda não testados na pedaleira real:** a Sala de timbre ao vivo (A/B, liga/desliga e troca de blocos enquanto toca) e o Ajuste
-fino. Os dois passaram nos testes com uma pedaleira simulada (`tests/validate_room.py`, `tests/validate_fino.py`).
+fino, e **abrir, editar e regravar um patch existente**. Passaram nos testes com uma pedaleira simulada (`tests/validate_room.py`,
+`tests/validate_fino.py`, `tests/validate_patches.py`). No primeiro uso, grave uma cópia num slot vazio em vez de atualizar o original.
 
 ## Command line (formerly "guitarreel")
 
@@ -147,6 +173,7 @@ differs by more than 1.5 dB. Distance compares tonal balance only (100 Hz-6 kHz)
 | NAM strategy, DSP budget, custom IR | synthetic tests only (`tests/validate_effects.py`); DSP costs other than NAM are partly measured |
 | IR, Sound Clone and NAM upload from Linux | one of each written to empty slots and played on the pedal (2026-12-03) |
 | Tone room: live A/B, bypass, block changes | scripted Chrome and simulated pedal only; not run on hardware |
+| Open, edit and rewrite an existing patch (`patch-open`, `apply --update`) | simulated pedal only (`tests/validate_patches.py`) and scripted Chrome; not run on hardware. Knob edits spreading to all 5 scenes comes from the protocol notes, not from our own measurement |
 | Fine tuning (`tune`) | simulated pedal only (`tests/validate_fino.py`); not run on hardware |
 
 It does **not** recover the exact effect chain: it estimates gain class, delay and reverb tail, and suggests amp (or a loaded NAM model) and cab.

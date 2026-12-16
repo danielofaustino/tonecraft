@@ -436,17 +436,25 @@ def cmd_analyze(o):
         a["guitar_share_db"] = round(10 * np.log10(energy["guitar"] / sum(energy.values()) + 1e-12), 1)
     nams = loaded_nams() if o.strategy == "nam" else None
     plan = build_plan(name, a, o.amp, o.cab, o.drive, o.reverb, o.target, o.strategy, o.nam_slot, nams, o.nam or "", ref, o.limiter)
-    (d / "plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    f = d / "plan.json"
+    if f.exists():              # nova analise da mesma musica: guarda a anterior e continua ligada ao patch em que foi gravada
+        was = json.loads(f.read_text()); (d / "plan.antes.json").write_text(f.read_text())
+        if was.get("source"): plan["source"] = was["source"]
+    pedal.save_json(f, plan)
     show(plan)
-    print(f"plano: {d/'plan.json'}")
+    print(f"plano: {f}")
 
 
 # ---------- pedaleira ----------
+def midi_card():
+    """Placa MIDI da Ampero no kernel, ou None se ela nao esta no USB."""
+    return next((p.parent.name for p in Path("/proc/asound").glob("card*/midi0") if "Ampero II Stage MIDI" in p.read_text()[:60]), None)
+
+
 class RawAmpero:
     """Mesmo contrato de ampero2.device.Ampero, sobre o rawmidi do kernel (sem python-rtmidi)."""
     def __init__(self, *_):
-        card = next((p.parent.name for p in Path("/proc/asound").glob("card*/midi0")
-                     if "Ampero II Stage MIDI" in p.read_text()[:60]), None)
+        card = midi_card()
         if not card: die("Ampero II Stage MIDI nao encontrada")
         self.fd = os.open(f"/dev/snd/midiC{card[4:]}D0", os.O_RDWR | os.O_NONBLOCK)
         self.buf = b""
@@ -638,7 +646,7 @@ def cmd_match(o):
                          "eq_db": pick["eq"], "residual_db": pick["residual_db"], "measured": pick["measured"], "repeatability": rep}
     plan["match"] = {"real": {k: {x: v[x] for x in ("category", "label", "measured")} for k, v in real.items()}, "repeatability": rep, "tie": tie,
                      "ranking": [{x: v[x] for x in ("category", "label", "with_eq")} for v in r["ranking"][:6]]}
-    p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    pedal.save_json(p, plan)
     show(plan)
     for k, v in real.items(): print(f"  {k:6s} {v['category']} {v['label']}: {v['measured']} dB")
     if tie: print(f"  CAB e IR empatam: a diferenca e menor que a variacao da propria gravacao ({rep} dB)")
@@ -682,7 +690,7 @@ def cmd_search(o):
     plan["search"] = {"best": {k: b[k] for k in ("amp_category", "amp", "gain", "label", "with_eq", "total", "char", "measured", "measured_char")},
                       "ref_char": r["ref_char"], "repeatability": r["repeatability"],
                       "tried": [{k: t[k] for k in ("amp_category", "amp", "gain", "label", "with_eq", "char", "total")} for t in r["tried"][:10]]}
-    p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    pedal.save_json(p, plan)
     show(plan)
     print(f"  melhor: {b['amp']} ganho {b['gain']} + {b['label']}; distancia medida {b['measured']} dB; "
           f"caracter (crista, variacao) {b['measured_char']} x gravacao {r['ref_char']}")
@@ -718,7 +726,7 @@ def cmd_tune(o):
     for x in r["moves"]: print(f"  {x['block']}: {x['name']} {x['from']:g} -> {x['to']:g}")
     if o.write and r["moves"]:
         (p.parent / "plan.antes.json").write_text(p.read_text())
-        plan["blocks"] = blocks; plan["edited"] = True; p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+        plan["blocks"] = blocks; plan["edited"] = True; pedal.save_json(p, plan)
     (p.parent / "fino.json").write_text(json.dumps({"goals": goals, "ref": o.ref, **r}, indent=1, ensure_ascii=False))
     print(json.dumps({**{k: v for k, v in r.items() if k not in ("slopes", "path")}, "ref": o.ref, "goals": goals, "blocks": blocks}, ensure_ascii=False))
 
@@ -750,10 +758,33 @@ def powers(blocks):
     return [int(s in blocks and not blocks[s].get("off")) for s in range(12)]
 
 
-def changes(old, new):
-    """Comandos que levam o buffer de `old` a `new` (listas de blocos): so o que mudou, para trocar A/B ou ligar um pedal na hora."""
+def same_model(a, b):
+    return bool(a and b and (a["category"], a["model"]) == (b["category"], b["model"]))
+
+
+def scene_rows(src, blocks):
+    """Liga/desliga das 5 cenas para `blocks`, partindo do patch original. Bloco igual em todas as cenas muda em todas;
+    bloco que cada cena usa de um jeito muda so na cena 1 (a que a Sala mostra)."""
+    base, new = ({b["slot"]: b for b in x} for x in (src["blocks"], blocks))
+    rows = [list(map(int, r)) for r in src["powers"]]
+    for s in range(12):
+        a, b = base.get(s), new.get(s)
+        if not a and not b: continue            # slot vazio: fica como estava
+        if not b: col = [0] * 5
+        elif not a: col = [int(not b.get("off"))] * 5
+        else:
+            col = [r[s] for r in rows]; on = int(not b.get("off"))
+            if on != col[0]: col = [on] * 5 if len(set(col)) == 1 else [on, *col[1:]]
+        for r, v in zip(rows, col): r[s] = v
+    return rows
+
+
+def changes(old, new, src=None):
+    """Comandos que levam o buffer de `old` a `new` (listas de blocos): so o que mudou, para trocar A/B ou ligar um pedal na hora.
+    src: o patch de onde o timbre veio; com ele o liga/desliga respeita as 5 cenas (ver scene_rows)."""
+    if src: was, now = scene_rows(src, old), scene_rows(src, new)
     old, new = ({b["slot"]: b for b in x} for x in (old, new))
-    same = lambda a, b: a and b and (a["category"], a["model"]) == (b["category"], b["model"])
+    same = same_model
     knobs = lambda b: {k["index"]: float(k["value"]) for k in b["knobs"]}
     models, params = [], []
     for s in range(12):
@@ -761,14 +792,15 @@ def changes(old, new):
         if a and not b: models.append(("model", s, "none"))
         if not b: continue
         if same(a, b):
-            was, now = knobs(a), knobs(b)
-            if set(was) - set(now):          # knob que voltou ao padrao de fabrica
+            k0, k1 = knobs(a), knobs(b)
+            if set(k0) - set(k1):          # knob que voltou ao padrao de fabrica
                 d = {p.index: float(p.default or 0) for p in pick_model(catalog(), b["category"], b["model"]).params}
-                now = {**{i: d[i] for i in set(was) - set(now)}, **now}
-            params += [("param", s, i, f"{v:g}") for i, v in now.items() if was.get(i) != v]
+                k1 = {**{i: d[i] for i in set(k0) - set(k1)}, **k1}
+            params += [("param", s, i, f"{v:g}") for i, v in k1.items() if k0.get(i) != v]
         else:
             models.append(("model", s, b["category"], b["model"]))
             params += [("param", s, i, f"{v:g}") for i, v in knobs(b).items()]
+    if src: return models + params + [("powers", i + 1, *r) for i, r in enumerate(now) if models or r != was[i]]
     p = powers(new)
     return models + params + ([("powers", 1, *p)] if models or p != powers(old) else [])
 
@@ -776,6 +808,143 @@ def changes(old, new):
 def playing(plan_path, st, blocks):
     """Anota o que esta no buffer (para mandar so as diferencas da proxima vez)."""
     AUDITION.write_text(json.dumps({**st, "plan": str(plan_path), "blocks": blocks}))
+
+
+# ---------- patch que ja esta na pedaleira ----------
+# A Sala edita um patch mandando so as diferencas sobre ele: cenas, footswitches, pedal de expressao, MIDI e andamento ficam como estavam.
+def blocks_of(raw):
+    """Imagem de patch -> (imagem, blocos no formato do plano com os valores da cena 1). `scenes`: knobs que mudam por cena."""
+    from ampero2 import patch
+    cat, img, out = catalog(), patch.parse_image(raw), []
+    for s, code in enumerate(img.slot_codes):
+        if code is None: continue
+        m = cat.by_code(code)
+        if not m: die(f"o bloco {s + 1} deste patch usa um modelo que o ToneCraft nao conhece (codigo {code:#x})")
+        knobs, scenes = [], {}
+        for p in m.params:
+            v = [round(float(img.param(i, s, p.index)), 3) for i in range(patch.SCENES)]
+            if not all(np.isfinite(v)): v = [float(p.default or 0)] * patch.SCENES
+            knobs.append({"index": p.index, "name": p.name, "value": v[0]})
+            if len(set(v)) > 1: scenes[str(p.index)] = v
+        out.append({"slot": s, "category": m.category, "model": m.name, "based_on": (m.based_on or "").strip(), "knobs": knobs, "why": "",
+                    **({} if img.powers[0][s] else {"off": True}), **({"scenes": scenes} if scenes else {})})
+    return img, out
+
+
+def source_of(raw, label, read="pedal"):
+    """O que a Sala guarda do patch original, para mandar so as diferencas e conferir na volta."""
+    img, blocks = blocks_of(raw)
+    return {"patch": label, "name": img.header.name.strip(), "blocks": blocks, "powers": [[int(x) for x in r] for r in img.powers],
+            "scene_names": list(img.scene_names), "tempo": img.tempos[0], "read": read, "at": datetime.now().isoformat(timespec="seconds")}
+
+
+def same_source(a, b):
+    """Mesmo conteudo de patch (modelos, knobs e liga/desliga nas 5 cenas), sem olhar nome nem data."""
+    sig = lambda s: ([(b["slot"], b["category"], b["model"], [(k["index"], round(k["value"], 2)) for k in b["knobs"]],
+                       {i: [round(x, 2) for x in v] for i, v in b.get("scenes", {}).items()}) for b in s["blocks"]], s["powers"])
+    return sig(a) == sig(b)
+
+
+def same_blocks(a, b):
+    """Duas correntes iguais (blocos do plano): nada a mandar de uma para a outra."""
+    key = lambda x: [(b["slot"], b["category"], b["model"], bool(b.get("off")), sorted((k["index"], round(float(k["value"]), 2)) for k in b["knobs"])) for b in x]
+    return key(a) == key(b)
+
+
+def leave(label):
+    """Seleciona o patch vizinho: ler o patch selecionado devolve a EDICAO nao salva, entao so relendo de fora vem o que esta guardado."""
+    from ampero2 import protocol
+    i = protocol.patch_index(label)
+    amp("load", protocol.patch_label(i + 1 if i + 1 < pedal.PATCHES else i - 1)); time.sleep(.8)
+
+
+def load_source(src):
+    """Seleciona o patch original com o conteudo guardado e confere que ele ainda e o que a Sala abriu."""
+    if current_label() == src["patch"]: leave(src["patch"])
+    raw = read_patch(src["patch"]); now = source_of(raw, src["patch"])
+    if not same_source(now, src):
+        die(f"o patch {src['patch']} mudou na pedaleira depois que voce abriu: abra ele de novo antes de continuar")
+    return raw, now
+
+
+def tones_of(label):
+    """Planos ligados a este patch, o mais novo primeiro."""
+    out = []
+    for f in sorted(TONES.glob("*/plan.json"), key=lambda f: f.stat().st_mtime, reverse=True):
+        try: pl = json.loads(f.read_text())
+        except ValueError: continue
+        if (pl.get("source") or {}).get("patch") == label: out.append((f, pl))
+    return out
+
+
+def new_dir(name):
+    """Pasta nova em tones/, sem cair em cima de outra."""
+    base = re.sub(r"[^\w.-]+", "_", name).strip("._") or "Timbre"; d, n = TONES / base, 2
+    while d.exists(): d, n = TONES / f"{base}_{n}", n + 1
+    d.mkdir(parents=True); return d
+
+
+def cmd_patch_open(o):
+    """Traz um patch da pedaleira para a Sala de timbre (cria ou atualiza tones/Ampero_A58-5/plan.json). Nao grava nada na pedaleira.
+    "atual" = o patch selecionado, com os ajustes que ainda nao foram salvos nela. Sem pedaleira, usa o ultimo backup completo."""
+    from ampero2 import protocol
+    st = json.loads(AUDITION.read_text()) if AUDITION.exists() else None
+    live, start, tweak, label = bool(midi_card()), None, None, o.patch
+    if live:
+        fw = firmware()
+        if fw != KNOWN_FW: die(f"firmware {fw}; o protocolo foi mapeado na {KNOWN_FW}")
+        here = current_label(); start = st["start"] if st and st["slot"] == here else here
+        if label == "atual": label = here
+        if here == label:
+            if not (st and st["slot"] == here): _, tweak = blocks_of(read_patch(label))     # ajustes feitos na propria pedaleira
+            leave(label)
+        src = source_of(read_patch(label), label)
+    else:
+        if label == "atual": die("ligue a pedaleira para abrir o patch que esta tocando")
+        d = last_full_backup(); f = d / f"{label}.bin" if d else None
+        known = tones_of(label)
+        if known: src = known[0][1]["source"]               # mais novo que o backup: foi lido ou gravado pelo ToneCraft
+        elif f and f.exists(): src = source_of(f.read_bytes(), label, "backup")
+        else: die("pedaleira desconectada e sem backup completo deste patch")
+    known = tones_of(label)
+    f, plan = known[0] if known else (new_dir(f"Ampero_{label}") / "plan.json", {"name": label, "strategy": "patch", "blocks": src["blocks"]})
+    # vale o que esta na pedaleira; ajustes de antes que nao foram gravados a interface poe na outra versao (A/B)
+    fresh = tweak if tweak and not same_blocks(tweak, src["blocks"]) else src["blocks"]
+    draft = bool(known) and not same_blocks(plan["source"]["blocks"], plan["blocks"]) and not same_blocks(plan["blocks"], fresh)
+    if known: (f.parent / "plan.antes.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    if not same_blocks(plan["blocks"], fresh) or not known:
+        why = {(b["slot"], b["category"], b["model"]): b["why"] for b in plan["blocks"]}
+        plan["blocks"] = [{**{k: v for k, v in b.items() if k != "scenes"}, "why": why.get((b["slot"], b["category"], b["model"]), "")} for b in fresh]
+    plan["edited"] = fresh is tweak
+    if plan.get("strategy") == "patch" or not plan.get("bpm"): plan["bpm"] = src["tempo"]
+    plan["source"] = src; plan["dsp"] = pedal.dsp_estimate(plan["blocks"])
+    pedal.save_json(f, plan)
+    if live:            # ja fica tocando: o buffer da pedaleira e o patch como esta guardado
+        amp("scene", 1); time.sleep(.3)
+        if amp("input-source").strip() == "usb34": amp("input-source", "input")
+        playing(f, {"slot": label, "start": start}, src["blocks"])
+    print("PATCH " + json.dumps({"tone": f.parent.name, "slot": label, "start": start, "live": live, "draft": draft,
+                                 "tweaked": plan["edited"], "read": src["read"]}, ensure_ascii=False))
+
+
+STARTERS = {    # ponto de partida de um patch novo: o amp e a caixa de RIGS[ganho] mais o basico em volta
+    "vazio": None, "limpo": ("clean", [("RVB", "Small Plate", {"Mix": 20})]), "crunch": ("crunch", [("RVB", "Small Plate", {"Mix": 18})]),
+    "drive": ("drive", [("DLY", "Digital Delay S", {"Time": 380, "Mix": 15}), ("RVB", "Small Plate", {"Mix": 15})])}
+
+
+def cmd_new(o):
+    """Cria um timbre do zero para montar na Sala (so no computador)."""
+    cat, blocks = catalog(), []
+    if s := STARTERS[o.start]:
+        a, kn, cab = RIGS[s[0]]
+        for c, n, k in [("AMP", a, kn), ("CAB", cab, {}), *s[1]]:
+            m = pick_model(cat, c, n); idx = {p.name: p.index for p in m.params}
+            blocks.append({"slot": len(blocks), "category": c, "model": m.name, "based_on": (m.based_on or "").strip(), "why": "ponto de partida",
+                           "knobs": [{"index": idx[x], "name": x, "value": float(v)} for x, v in k.items() if x in idx]})
+    d = new_dir(o.name)
+    (d / "plan.json").write_text(json.dumps({"name": o.name, "strategy": "novo", "blocks": blocks, "dsp": pedal.dsp_estimate(blocks),
+                                             **({"dest": o.dest} if o.dest else {})}, indent=1, ensure_ascii=False))
+    print("NOVO " + d.name)
 
 
 def free_slot(exclude=()):
@@ -791,7 +960,9 @@ def cmd_audition(o):
     """Toca o plano na pedaleira sem salvar (buffer de um slot vazio). --stop volta ao patch de antes."""
     st = json.loads(AUDITION.read_text()) if AUDITION.exists() else None
     if o.stop:
-        if st: read_patch(st["start"])
+        if st:
+            if current_label() == st["start"]: leave(st["start"])       # editando o proprio patch: sai e volta para largar os ajustes
+            read_patch(st["start"])
         AUDITION.unlink(missing_ok=True)
         print(f"de volta em {current_label()}"); return
     plan = json.loads(Path(o.plan).read_text())
@@ -799,13 +970,21 @@ def cmd_audition(o):
     ready(plan)
     if o.live and st and "blocks" in st:        # ja esta tocando: so as diferencas, sem recarregar o patch
         if current_label() != st["slot"]: die("a pedaleira saiu do timbre em teste (trocou de patch?)")
-        cmds = changes(st["blocks"], plan["blocks"])
+        cmds = changes(st["blocks"], plan["blocks"], plan.get("source"))
         AUDITION.write_text(json.dumps({k: v for k, v in st.items() if k != "blocks"}))     # se falhar no meio, o proximo envio e completo
         for c in cmds: amp_scene1(*c)
         playing(o.plan, st, plan["blocks"])
         print(json.dumps({"slot": st["slot"], "start": st["start"], "sent": len(cmds)})); return
     fw = firmware()
     if fw != KNOWN_FW: die(f"firmware {fw}; o protocolo foi mapeado na {KNOWN_FW}")
+    if src := plan.get("source"):               # patch existente: toca nele mesmo, com as cenas e os footswitches dele
+        here = current_label(); start, slot = st["start"] if st and st["slot"] == here else here, src["patch"]
+        AUDITION.unlink(missing_ok=True)
+        load_source(src); amp("scene", 1); time.sleep(.4)
+        if amp("input-source").strip() == "usb34": amp("input-source", "input")
+        for c in changes(src["blocks"], plan["blocks"], src): amp_scene1(*c)
+        playing(o.plan, {"slot": slot, "start": start}, plan["blocks"])
+        print(json.dumps({"slot": slot, "start": start})); return
     if st and current_label() == st["slot"]:
         start, slot = st["start"], st["slot"]
         read_patch(slot)                        # recarrega: descarta o buffer anterior
@@ -856,7 +1035,7 @@ def cmd_nam_slot(o):
     b.update(model=f"NAM Slot {o.slot}", based_on=(names or {}).get(o.slot, ""), why=f"escolhido a mao (nam-slot {o.slot})", confidence=None)
     b.pop("placeholder", None); plan.pop("nam_todo", None)
     level_nam(b, o.slot)
-    p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    pedal.save_json(p, plan)
     show(plan)
 
 
@@ -880,7 +1059,7 @@ def cmd_ir(o):
     conf = round(float(np.clip(1 - src["repeatability"] / 3, 0, 1) * .6), 2)
     plan["custom_ir"] = {"file": out.name, "rate": rate, "samples": n, "bits": bits, "fit_error_db": round(err, 2), "confidence": conf,
                          "replaces": ["CAB", "EQ"], "from": f"{src['cab']} + EQ + residuo (max {o.max_fix} dB)"}
-    p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    pedal.save_json(p, plan)
     print(f"IR: {out} ({rate} Hz, {n} amostras, {bits} bit); erro do ajuste {err:.2f} dB; confianca {conf}")
     if rate != pedal.DEVICE_RATE: print(f"  aviso: a pedaleira roda a {pedal.DEVICE_RATE} Hz; outro valor so para testar o que o editor aceita")
     print("  carregue pelo editor oficial (User IR) ou com `guitartone ir-upload`; depois troque CAB+EQ do plano pelo User IR e rode `match` de novo para conferir")
@@ -1211,10 +1390,89 @@ def cmd_device(o):
     print(f"gravado em {pedal.LOCAL}. O que nao da para medir daqui esta em docs/device.md")
 
 
+def link(path, dest, raw):
+    """Depois de gravar e conferir: o timbre passa a ser o patch `dest` (a proxima gravacao atualiza ele) e continua tocando."""
+    path = Path(path).resolve(); plan = json.loads(path.read_text()); src = source_of(raw, dest)
+    for f, other in tones_of(dest):             # o que estava ligado a este slot virou so um timbre guardado
+        if f.resolve() != path: other["was"] = other.pop("source")["patch"]; pedal.save_json(f, other)
+    plan.update(source=src, edited=False); plan.pop("dest", None)
+    pedal.save_json(path, plan)
+    st = {}
+    if current_label() == dest: st = {"slot": dest, "start": dest}; playing(path, st, plan["blocks"])
+    return {"dest": dest, "name": src["name"], "tone": path.parent.name, **st}
+
+
+def kept(before, after, src, blocks):
+    """Confere a gravacao sobre um patch existente. Devolve (erros, knobs que mudaram tambem nas outras cenas)."""
+    bad, spread = [], []
+    for k, n in (("footswitches", "footswitches"), ("scene_names", "nomes das cenas"), ("tempos", "andamento"), ("patch_midi", "MIDI do patch")):
+        if getattr(before, k) != getattr(after, k): bad.append(f"{n} mudou")
+    used = [b["slot"] for b in blocks]
+    if [[int(r[s]) for s in used] for r in after.powers] != [[r[s] for s in used] for r in scene_rows(src, blocks)]: bad.append("liga/desliga das cenas nao bate")
+    base, cat = {b["slot"]: b for b in src["blocks"]}, catalog()
+    for b in blocks:
+        a = base.get(b["slot"])
+        if not same_model(a, b): continue
+        k0, k1 = ({k["index"]: k["value"] for k in x["knobs"]} for x in (a, b))
+        for p in cat.find(b["category"], b["model"]).params:
+            was, now = ([x.param(i, b["slot"], p.index) for i in range(1, 5)] for x in (before, after))
+            if max(abs(x - y) for x, y in zip(was, now)) <= .05: continue
+            (spread if abs(k1.get(p.index, float(p.default or 0)) - k0[p.index]) > 1e-3 else bad).append(f"{b['model']} {p.name}")
+    return [x if " mudou" in x or "nao bate" in x else f"{x} mudou nas outras cenas" for x in bad], spread
+
+
+def apply_patch(o, plan):
+    """Grava um timbre que veio de um patch: carrega o original, manda so as diferencas e salva nele mesmo (--update) ou em outro slot."""
+    from ampero2 import patch
+    src, blocks = plan["source"], plan["blocks"]; home = src["patch"]; cmds = changes(src["blocks"], blocks, src)
+    if not o.write:
+        print(f"\nDRY-RUN (nada enviado). Sobre o patch {home}:")
+        for c in [("load", home), ("scene", 1), *cmds, ("save", o.dest, o.name[:16])]: print("  ampero2", *c)
+        return
+    if o.dest == home and not o.update: die(f"{home} e o patch original: use --update para atualizar")
+    fw = firmware()
+    if fw != KNOWN_FW and not o.force_firmware: die(f"firmware {fw}; o protocolo foi mapeado na {KNOWN_FW}. Atualize ou use --force-firmware por sua conta")
+    start = current_label(); AUDITION.unlink(missing_ok=True); BACKUPS.mkdir(exist_ok=True)
+    if start in (home, o.dest): leave(start)
+    old = read_patch(o.dest); bk = BACKUPS / f"{o.dest}-{datetime.now():%Y%m%d-%H%M%S}.bin"; bk.write_bytes(old); print(f"backup: {bk}")
+    if o.dest != home and not is_blank(old) and not o.overwrite:
+        read_patch(start); die(f"{o.dest} tem conteudo (mesmo que se chame 'Empty'); escolha outro ou use --overwrite")
+    raw, _ = load_source(src); before = patch.parse_image(raw)
+    time.sleep(.5); amp("scene", 1); time.sleep(.4)
+    for c in cmds: amp_scene1(*c)
+    amp_scene1("save", o.dest, o.name[:16]); time.sleep(.5)
+    leave(o.dest)                               # sai e volta: prova que ficou na memoria, nao so no buffer
+    bad = []
+    if o.dest != home and not same_source(source_of(read_patch(home), home), src): bad.append(f"o original {home} mudou")
+    back = read_patch(o.dest); after, got = blocks_of(back)
+    bad += compare(after, blocks, o.name); more, spread = kept(before, after, src, blocks); bad += more
+    print(amp("show", o.dest))
+    if bad: die("leitura de volta nao bate: " + "; ".join(bad) + f". O patch de antes esta em {bk}")
+    if spread: print("nas cenas 2 a 5 tambem mudou: " + ", ".join(spread))
+    print(f"gravado e conferido em {o.dest} ({o.name[:16]})")
+    print("APLICADO " + json.dumps({**link(o.plan, o.dest, back), "scenes": spread}, ensure_ascii=False))
+
+
+def compare(img, want, name):
+    """Diferencas entre a imagem lida de volta e os blocos pedidos (modelos, knobs da cena 1 e nome)."""
+    cat, bad, blocks = catalog(), [], {b["slot"]: b for b in want}
+    for s, code in enumerate(img.slot_codes):
+        want = blocks.get(s)
+        got = cat.by_code(code) if code is not None else None
+        if (got and (got.category, got.name)) != (want and (want["category"], want["model"])):
+            bad.append(f"slot {s}: {got and got.name} em vez de {want and want['model']}"); continue
+        for k in want["knobs"] if want else ():
+            v = img.param(0, s, k["index"])
+            if abs(v - k["value"]) > 0.5: bad.append(f"{want['model']}.{k['name']}: {v:g} em vez de {k['value']:g}")
+    if img.header.name.strip() != name[:16].strip(): bad.append(f"nome {img.header.name!r}")
+    return bad
+
+
 def cmd_apply(o):
     plan = json.loads(Path(o.plan).read_text())
     show(plan)
     ready(plan)
+    if plan.get("source"): return apply_patch(o, plan)
     blocks = {b["slot"]: b for b in plan["blocks"]}
     seq = [["load", o.dest], ["scene", 1]]
     seq += [["model", s, b["category"], b["model"]] for s, b in blocks.items()]
@@ -1250,20 +1508,12 @@ def cmd_apply(o):
     time.sleep(0.5)
     if o.dest != start: read_patch(start)        # sai e volta: prova que ficou na memoria, nao so no buffer
     from ampero2 import patch
-    cat, img, bad = catalog(), patch.parse_image(read_patch(o.dest)), []
-    for s, code in enumerate(img.slot_codes):
-        want = blocks.get(s)
-        got = cat.by_code(code) if code is not None else None
-        if (got and (got.category, got.name)) != (want and (want["category"], want["model"])):
-            bad.append(f"slot {s}: {got and got.name} em vez de {want and want['model']}"); continue
-        for k in want["knobs"] if want else ():
-            v = img.param(0, s, k["index"])
-            if abs(v - k["value"]) > 0.5: bad.append(f"{want['model']}.{k['name']}: {v:g} em vez de {k['value']:g}")
-    if img.header.name.strip() != o.name[:16]: bad.append(f"nome {img.header.name!r}")
+    back = read_patch(o.dest); bad = compare(patch.parse_image(back), plan["blocks"], o.name)
     print(amp("show", o.dest))
     if bad: die("leitura de volta nao bate: " + "; ".join(bad))
     AUDITION.unlink(missing_ok=True)
     print(f"gravado e conferido em {o.dest} ({o.name[:16]})")
+    print("APLICADO " + json.dumps(link(o.plan, o.dest, back), ensure_ascii=False))
 
 
 def main():
@@ -1311,8 +1561,11 @@ def main():
     s = sp.add_parser("match", help="escolhe CAB/IR e EQ por reamp"); s.add_argument("plan"); s.add_argument("--take", required=True)
     s.add_argument("--prefer", choices=["auto", "cab", "ir"], default="auto"); s.set_defaults(f=cmd_match)
     s = sp.add_parser("apply"); s.add_argument("plan"); s.add_argument("dest"); s.add_argument("name")
-    for flag in ("--write", "--overwrite", "--force-firmware"): s.add_argument(flag, action="store_true")
+    for flag in ("--write", "--overwrite", "--update", "--force-firmware"): s.add_argument(flag, action="store_true")
     s.set_defaults(f=cmd_apply)
+    s = sp.add_parser("patch-open", help="traz um patch da pedaleira para editar (tones/Ampero_A58-5)"); s.add_argument("patch", help='A58-5, ou "atual"')
+    s.set_defaults(f=cmd_patch_open)
+    s = sp.add_parser("new", help="timbre do zero"); s.add_argument("name"); s.add_argument("--start", choices=list(STARTERS), default="vazio"); s.add_argument("--dest"); s.set_defaults(f=cmd_new)
     o = ap.parse_args(); o.f(o)
 
 

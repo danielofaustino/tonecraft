@@ -1,4 +1,5 @@
-/* Sala de timbre: a corrente da Ampero como equipamento na sua frente. Usa $, el, post, say, go, S, lib, CAT, ed do index.html. */
+/* Sala de timbre: a corrente da Ampero como equipamento na sua frente. Todo timbre passa por aqui: patch da pedaleira, clonado de video ou do zero.
+   Usa $, el, post, say, go, S, lib, CAT, ed do index.html e os dialogos de flow.js. */
 const HEAD = ['AMP', 'PRE AMP', 'NAM', 'CLONE'], BOX = ['CAB', 'IR'];
 const CATN = {DYN: 'Dinâmica', FREQ: 'Filtro e pitch', WAH: 'Wah', DRV: 'Drive', AMP: 'Amp', 'PRE AMP': 'Pré-amp', NAM: 'NAM', CLONE: 'Sound Clone', CAB: 'Caixa', IR: 'IR', EQ: 'EQ', MOD: 'Modulação', DLY: 'Delay', RVB: 'Reverb', VOL: 'Volume'};
 const NOTE = {'1/2': 2, '1/4.': 1.5, '1/4': 1, '1/4T': 2 / 3, '1/8.': .75, '1/8': .5, '1/8T': 1 / 3, '1/16.': .375, '1/16': .25};   // em batidas (igual a beats.py)
@@ -21,31 +22,45 @@ function unit(b, p) {
   if (b.category === 'NAM' && p.i < 2 || isBand(p) && p.max === 12 || p.name === 'Threshold' && p.max <= 0) return ' dB';
   return '';
 }
+/* com Sync ligado, Time e Rate guardam a figura do andamento da pedaleira, nao ms nem Hz */
+const syncOf = (b, p) => { const m = /^(Time|Rate)(?: ([LR\d]))?$/.exec(p.name); return m && modelOf(b).params.find(q => [m[2] ? `${m[2]} Sync` : 'Sync', `${p.name} Sync`].includes(q.name)) };
+const synced = (b, p) => { const s = syncOf(b, p); return !!s && !!val(b, s) };
 function fmt(b, p, v) {
+  if (synced(b, p)) return 'Sync';
   if (isSwitch(p)) return p.max - p.min === 1 && p.min === 0 ? (v ? 'lig.' : 'desl.') : br(v, 0);
   if (unit(b, p) === ' Hz' && v >= 1000) return br(v / 1000, 1) + ' kHz';
   return br(v, 2) + unit(b, p);
 }
 
 /* ---------- estado, historico, A/B ---------- */
-let view = null, bpm = null, ab = {cur: 'A'}, hist = {}, saveT = 0, recT = 0, lastView = 0;
+let TONE = localStorage['tc.tone'] || '', back = 'inicio', view = null, bpm = null, ab = {cur: 'A'}, hist = {}, saveT = 0, recT = 0, lastView = 0;
 const acc = {A: null, B: null}; let accFrom = 0;
 const payload = () => ({tone: edTone, blocks: ed, ...(bpm ? {bpm} : {})});
 const store = () => { try { localStorage['tc.ab.' + edTone] = JSON.stringify(ab) } catch {} };
 
+const toneBy = n => lib.tones.find(t => t.name === n), planOf = () => toneBy(edTone)?.plan;
+function setTone(n) { if (ed && edTone && n !== edTone) record(); TONE = n; try { localStorage['tc.tone'] = n } catch {} }
 async function edload() {
-  const t = lib.tones.find(t => t.name === $('tone').value);
-  fillTones();
+  const t = toneBy(TONE);
   if (!t) { ed = null; edTone = null; return draw() }
   if (edTone === t.name && ed) return draw();
   if (ed && edTone) { record(); flush() }
   try { await cat() } catch (e) { return say(e.message, 1) }
-  edTone = t.name; ed = clone(t.plan.blocks); bpm = t.plan.bpm || t.plan.analysis?.bpm || null; view = null;
+  edTone = t.name; ed = clone(t.plan.blocks); seat(ed); bpm = t.plan.bpm || t.plan.analysis?.bpm || null; view = null; tuned = null;
   let old = null; try { old = JSON.parse(localStorage['tc.ab.' + edTone] || 'null') } catch {}
   ab = old?.cur === 'A' || old?.cur === 'B' ? old : {cur: 'A'};
-  ab[ab.cur] = clone(ed); hist = {}; acc.A = acc.B = null; record(); draw(); if (listening()) { whole = true; pump() }
+  ab[ab.cur] = clone(ed); hist = {}; acc.A = acc.B = null; record(); if ($('rsong').hidden === false) songPanel(true); draw(); if (listening()) { whole = true; pump() }
 }
-function fillTones() { $('rtone').replaceChildren(...lib.tones.map(t => el('option', {value: t.name, textContent: t.name.replaceAll('_', ' ')}))); $('rtone').value = $('tone').value }
+/* cada bloco tem um lugar (0-11) na pedaleira: tirar ou por um nao empurra os outros a toa, e os buracos de um patch existente ficam */
+function seat(x) {
+  let p = -1; for (const b of x) p = b.slot = Math.max(p + 1, b.slot ?? 0);
+  let n = 12; for (const b of [...x].reverse()) n = b.slot = Math.min(b.slot, n - 1);
+}
+/* um resultado calculado (clonagem de novo, aproximar) entra na outra versao: o que voce ja tinha ajustado continua na atual */
+function other(blocks, why) {
+  const x = ab.cur === 'A' ? 'B' : 'A', h = hist[x] ??= {list: [], at: -1}; if (ab[x] && !h.list.length) { h.list.push(JSON.stringify(ab[x])); h.at = 0 }
+  record(); ab[x] = clone(blocks); pickAB(x); say(`${why} na versão ${x}. Compare com a ${x === 'A' ? 'B' : 'A'}.`);
+}
 
 /* fila unica para a pedaleira: knobs viram "o ultimo valor"; mudanca de corrente manda so as diferencas */
 const pend = new Map(); let sending = false, whole = false;
@@ -70,14 +85,15 @@ function record() {
   ab[ab.cur] = clone(ed); store(); bar();
 }
 /* mudou a corrente (bloco, ordem, liga/desliga, A/B): redesenha, guarda e manda */
-function commit() { acc[ab.cur] = null; record(); draw(); if (listening()) { clearTimeout(saveT); unsaved = null; remember(); whole = true; pump() } else saveSoon() }
+function commit() { seat(ed); acc[ab.cur] = null; record(); draw(); if (listening()) { clearTimeout(saveT); unsaved = null; remember(); whole = true; pump() } else saveSoon() }
 function setKnob(i, p, v) {
   const b = ed[i]; v = snap(p, v); let k = b.knobs.find(k => k.index === p.i);
   if ((k ? k.value : p.def) === v) return;
   if (!k) b.knobs.push(k = {index: p.i, name: p.name, value: v}); k.value = v;
+  if (synced(b, p)) { const s = syncOf(b, p); say('O Sync deste bloco foi desligado: agora vale o valor do knob.'); setKnob(i, s, 0) }
   if (b.sync?.[p.i] && Math.abs(v - noteMs(b.sync[p.i])) > 1) delete b.sync[p.i];
   acc[ab.cur] = null; paint(i, p); saveSoon();
-  if (listening()) { pend.set(i + '.' + p.i, {slot: i, index: p.i, value: v}); pump() }
+  if (listening()) { pend.set(b.slot + '.' + p.i, {slot: b.slot, index: p.i, value: v}); pump() }
   clearTimeout(recT); recT = setTimeout(record, 400);
 }
 function undo(d) {
@@ -192,12 +208,13 @@ function gear(i, near, stacked) {
 /* ---------- a sala ---------- */
 function stations() { const out = []; for (let i = 0; i < ed.length; i++) { if (HEAD.includes(ed[i].category) && BOX.includes(ed[i + 1]?.category)) { out.push([i, i + 1]); i++ } else out.push([i]) } return out }
 function draw() {
-  mini(); if ($('sala').hidden) return; ctl.clear(); bar();
+  if ($('sala').hidden) return; ctl.clear(); bar();
   const row = $('rrow'); $('room').classList.toggle('near', view != null);
   if (!ed?.length) {
-    view = null; $('room').classList.remove('near'); $('rnear').hidden = true; $('rstrip').replaceChildren(); $('rwire').replaceChildren();
-    row.replaceChildren(el('div', {className: 'rempty'}, el('p', {textContent: ed ? 'A sala está vazia. Comece pelo amp e depois ponha a caixa e os pedais.' : 'Nenhum timbre ainda. Analise uma música no passo Timbre e volte aqui para ajustar.'}),
-      el('button', {className: 'pri', textContent: ed ? 'Pôr um amp' : 'Ir para o passo Timbre', onclick: () => ed ? shop(null, 0, 'AMP') : tab('timbre')}))); return;
+    view = null; $('room').classList.remove('near'); $('rnear').hidden = true; $('rstrip').replaceChildren(); $('rwire').replaceChildren(); closeDrawers();
+    const b = (t, f, pri) => el('button', {className: pri ? 'pri' : '', textContent: t, onclick: f});
+    row.replaceChildren(el('div', {className: 'rempty'}, ...(ed ? [el('p', {textContent: 'A sala está vazia. Comece pelo amp e depois ponha a caixa e os pedais.'}), b('Pôr um amp', () => shop(null, 0, 'AMP'), 1)]
+      : [el('h2', {textContent: 'Qual timbre vai para a sala?'}), el('div', {className: 'row'}, b('Abrir um patch ou timbre', () => openBox(), 1), b('Clonar de um vídeo', () => tab('clonar')), b('Montar do zero', () => newBox()))]))); return;
   }
   const gap = at => { const g = el('button', {className: 'gap', textContent: '+', title: 'Adicionar aqui', onclick: () => shop(null, at)}); g.setAttribute('aria-label', `Adicionar equipamento na posição ${at + 1}`); g.dataset.at = at; return g };
   row.replaceChildren(gap(0), ...stations().flatMap(s => {
@@ -230,7 +247,7 @@ function strip() {
     const c = el('button', {className: 'c' + (b.off ? ' off' : ''), title: `${CATN[b.category] || b.category}: ${title(b)}`, onclick: () => walk(i)}, svg(b.category, modelOf(b), 30), el('span', {textContent: title(b)})); if (view === i) c.setAttribute('aria-current', true);
     return [el('i', {className: 'w'}), c];
   }), el('i', {className: 'w'}), el('span', {className: 'io', textContent: 'saída'}), el('span', {style: 'flex:1'}),
-    ...(view != null ? [el('button', {textContent: 'Ver a sala toda', title: 'Esc', onclick: () => walk(null)})] : []), el('button', {textContent: 'Ajuste fino', title: 'Diga o que falta no som e deixe a medição girar os knobs', onclick: () => tunePanel($('rtune').hidden)}), el('button', {textContent: '+ Adicionar', disabled: ed.length >= 12, onclick: () => shop(null, view != null ? view + 1 : ed.length)}));
+    ...(view != null ? [el('button', {textContent: 'Ver a sala toda', title: 'Esc', onclick: () => walk(null)})] : []), ...(planOf()?.analysis ? [el('button', {textContent: 'Da gravação', title: 'O que foi medido na música, e como chegar mais perto dela', onclick: () => songPanel($('rsong').hidden)})] : []), el('button', {textContent: 'Ajuste fino', title: 'Diga o que falta no som e deixe a medição girar os knobs', onclick: () => tunePanel($('rtune').hidden)}), el('button', {textContent: '+ Adicionar', disabled: ed.length >= 12, onclick: () => shop(null, view != null ? view + 1 : ed.length)}));
 }
 /* chegar perto / voltar, com o proprio equipamento crescendo na tela */
 function walk(i) {
@@ -241,9 +258,9 @@ function walk(i) {
 }
 function toggle(i) { if (ed[i].off) delete ed[i].off; else ed[i].off = true; commit() }
 function move(s, at) {      // tira o trecho [a..z] e poe antes de `at` (indice de antes de tirar)
-  const a = s[0], n = s.length; if (at >= a && at <= a + n) return; const cut = ed.splice(a, n); ed.splice(at > a ? at - n : at, 0, ...cut); commit();
+  const a = s[0], n = s.length; if (at >= a && at <= a + n) return; const cut = ed.splice(a, n); for (const b of cut) delete b.slot; ed.splice(at > a ? at - n : at, 0, ...cut); commit();
 }
-function step(d) { const i = view, j = i + d; if (j < 0 || j >= ed.length) return; [ed[i], ed[j]] = [ed[j], ed[i]]; view = j; commit() }
+function step(d) { const i = view, j = i + d; if (j < 0 || j >= ed.length) return; [ed[i], ed[j]] = [ed[j], ed[i]]; [ed[i].slot, ed[j].slot] = [ed[j].slot, ed[i].slot]; view = j; commit() }
 function drag(e) {
   e.onpointerdown = ev => {
     if (ev.button || ev.target.closest('.fs,.stby')) return; const x0 = ev.clientX, y0 = ev.clientY, hit = ev.target.closest('.g'); let on = false, to = null;
@@ -285,12 +302,23 @@ function info() {
     }
   }
   for (const p of times(b)) {
-    const ms = val(b, p), n = nearest(ms), tag = b.sync?.[p.i];
-    out.push(el('div', {}, el('h3', {textContent: `${p.name === 'Time' ? 'Eco' : p.name}: ${br(ms, 0)} ms` + (tag ? ` = ${noteName(tag)}` : n ? ` ≈ ${noteName(n.n)} (${n.off > 0 ? '+' : ''}${br(n.off)}%)` : '')}),
+    const ms = val(b, p), sy = synced(b, p), n = sy ? null : nearest(ms), tag = sy ? null : b.sync?.[p.i];
+    out.push(el('div', {}, el('h3', {textContent: sy ? `${p.name === 'Time' ? 'Eco' : p.name}: no andamento da pedaleira (Sync)` : `${p.name === 'Time' ? 'Eco' : p.name}: ${br(ms, 0)} ms` + (tag ? ` = ${noteName(tag)}` : n ? ` ≈ ${noteName(n.n)} (${n.off > 0 ? '+' : ''}${br(n.off)}%)` : '')}),
       bpm ? el('div', {className: 'notes'}, ...Object.keys(NOTE).map(k => { const x = el('button', {textContent: k, title: `${noteName(k)}: ${br(noteMs(k), 0)} ms`, onclick: () => setNote(i, p, k)}); x.setAttribute('aria-pressed', tag === k); return x })) : el('p', {className: 'hint', textContent: 'Preencha o BPM lá em cima (ou marque no Tap) para escolher o eco em notas.'})));
   }
+  out.push(...sceneInfo(b));
   if (b.why) out.push(el('div', {}, el('h3', {textContent: 'Por que está aqui'}), el('p', {className: 'hint', textContent: b.why + (b.confidence != null ? ` (confiança ${br(b.confidence, 2)})` : '')})));
   $('rinfo').replaceChildren(...out);
+}
+/* patch da pedaleira: a Sala mostra a cena 1; diz o que as outras cenas tem de diferente neste bloco */
+function sceneInfo(b) {
+  const s = planOf()?.source, a = s?.blocks.find(a => a.slot === b.slot && a.category === b.category && a.model === b.model); if (!a) return [];
+  const on = s.powers.map(r => r[a.slot]), ps = modelOf(b).params, ks = Object.entries(a.scenes || {}).map(([i, v]) => [ps.find(p => p.i === +i), v]).filter(x => x[0]), out = [];
+  if (!ks.length && new Set(on).size === 1) return out;
+  if (new Set(on).size > 1) out.push(el('p', {className: 'hint'}, 'Ligado nas cenas: ', el('b', {textContent: on.flatMap((v, i) => v ? [i + 1] : []).join(', ') || 'nenhuma'}), '. Ligar ou desligar aqui muda só a cena 1.'));
+  if (ks.length) out.push(el('table', {className: 'scenes'}, el('tr', {}, el('th'), ...[1, 2, 3, 4, 5].map(n => el('th', {textContent: n}))), ...ks.slice(0, 8).map(([p, v]) => el('tr', {}, el('td', {textContent: p.name}), ...v.map(x => el('td', {className: x !== v[0] ? 'dif' : '', textContent: isSwitch(p) ? fmt({...b, knobs: []}, p, x) : br(x)}))))),
+    el('p', {className: 'hint', textContent: 'Girar um destes knobs vale para as 5 cenas: a pedaleira só aceita edição pela cena 1.'}));
+  return [el('div', {}, el('h3', {textContent: 'Muda por cena'}), ...out)];
 }
 function applyCard(b, c) { const put = (i, name, v) => { const k = b.knobs.find(k => k.index === i); if (k) k.value = v; else b.knobs.push({index: i, name, value: v}) }; if (c.calibrated) put(0, 'Input', c.input); if (c.output != null) put(1, 'Output', c.output) }
 
@@ -302,7 +330,7 @@ function shop(i, at, start) {
   const close = () => { shade.remove(); box.remove(); if (from?.isConnected) from.focus() };
   const take = (c, m) => {
     close(); const b = {category: c, model: m.name, knobs: []}; if (m.nam) applyCard(b, m.nam);
-    if (cur) { if (cur.category === c && cur.model === m.name) return; if (cur.off) b.off = true; ed[i] = b } else { ed.splice(at, 0, b); view = at } commit();
+    if (cur) { if (cur.category === c && cur.model === m.name) return; if (cur.off) b.off = true; b.slot = cur.slot; ed[i] = b } else { ed.splice(at, 0, b); view = at } commit();
   };
   const fill = () => {
     const f = q.value.trim().toLowerCase(); cats.replaceChildren(...Object.keys(CATN).filter(k => CAT[k]).map(k => { const b = el('button', {textContent: CATN[k], onclick: () => { c = k; q.value = ''; fill() }}); b.setAttribute('aria-pressed', !f && k === c); return b }));
@@ -321,7 +349,7 @@ const WANT = [['grave', 'Grave', 'menos peso', 'mais peso'], ['corpo', 'Corpo', 
   ['presenca', 'Ataque', 'menos áspero', 'corta mais'], ['brilho', 'Brilho', 'mais escuro', 'mais aberto'], ['saturacao', 'Drive', 'mais limpo', 'mais saturado']];
 const want = {}; let tuned = null, tuneTake = null;
 function tunePanel(open = !$('rtune').hidden) {
-  const box = $('rtune'), busy = !!S.job, was = box.hidden; box.hidden = !open || !ed?.length; $('room').classList.toggle('tuning', !box.hidden); if (was !== box.hidden) fit(); if (box.hidden) return;
+  const box = $('rtune'), busy = !!S.job, was = box.hidden; box.hidden = !open || !ed?.length; if (!box.hidden) songPanel(false); $('room').classList.toggle('tuning', !box.hidden || !$('rsong').hidden); if (was !== box.hidden) fit(); if (box.hidden) return;
   if (tuned && tuned.tone !== edTone) tuned = null;
   if (tuneTake === null) tuneTake = lib.takes[0] || '';
   const asked = WANT.some(([k]) => want[k]);
@@ -330,18 +358,30 @@ function tunePanel(open = !$('rtune').hidden) {
     const bt = (d, t) => { const b = el('button', {textContent: t, disabled: busy || v === 3 * d, onclick: set(d)}); b.dataset.k = k + d; b.classList.toggle('sel', v * d > 0); return b };
     return el('div', {className: 'want'}, el('span', {textContent: name}), bt(-1, less), el('b', {textContent: v > 0 ? '+' + v : v || '·'}), bt(1, more));
   });
-  const sel = el('select', {disabled: busy, onchange: e => { tuneTake = e.target.value; tunePanel(true) }}, ...lib.takes.map(t => el('option', {value: t, textContent: 'sua guitarra: ' + t})), el('option', {value: '', textContent: 'sinal de teste (sem take)'}));
+  const sel = el('select', {disabled: busy, onchange: e => { tuneTake = e.target.value; tunePanel(true) }}, ...lib.takes.map(t => el('option', {value: t, textContent: 'sua guitarra: ' + nice(t)})), el('option', {value: '', textContent: 'sinal de teste (sem take)'}));
   sel.value = tuneTake; sel.setAttribute('aria-label', 'Som usado para medir');
   const run = ref => { tuned = null; post('tone/tune', {tone: edTone, blocks: ed, ...(bpm ? {bpm} : {}), goals: ref ? {} : want, ref, take: tuneTake, version: ab.cur}).catch(e => say(e.message, 1)) };
   const out = [el('div', {className: 'row'}, el('h2', {textContent: 'Ajuste fino'}), el('span', {style: 'flex:1'}), el('button', {textContent: 'Fechar', onclick: () => tunePanel(false)})),
     el('p', {className: 'hint', textContent: `Diga o que falta no som. O ToneCraft mede cada knob na pedaleira, ajusta e deixa o resultado na versão ${ab.cur === 'A' ? 'B' : 'A'}, para você comparar.`}),
     ...rows, el('div', {}, el('h3', {textContent: 'Medir com'}), sel),
     el('button', {className: 'pri', textContent: 'Medir e ajustar', disabled: busy || !asked, onclick: () => run(false)}),
-    el('button', {textContent: 'Chegar mais perto da gravação', disabled: busy || !tuneTake, title: tuneTake ? 'Compara com a guitarra separada da música' : 'Precisa de um take seu', onclick: () => run(true)}),
+    ...(planOf()?.analysis ? [el('button', {textContent: 'Chegar mais perto da gravação', disabled: busy || !tuneTake, title: tuneTake ? 'Compara com a guitarra separada da música' : 'Precisa de um take seu', onclick: () => run(true)})] : []),
     el('p', {className: 'hint', id: 'tuneprog', textContent: busy ? '' : 'Leva uns 2 minutos, e a guitarra fica muda enquanto isso. Nada é salvo na pedaleira.'})];
   if (tuned && !busy) out.splice(1, 0, tuneResult(tuned));
   box.replaceChildren(...out); progress();
 }
+/* o que veio da musica: medidas, posicao da guitarra, avisos e a busca por reamp */
+function songPanel(open) {
+  const box = $('rsong'), was = box.hidden, t = toneBy(edTone), a = t?.plan.analysis; box.hidden = !open || !a;
+  if (!box.hidden) $('rtune').hidden = true; $('room').classList.toggle('tuning', !box.hidden || !$('rtune').hidden); if (was !== box.hidden) fit(); if (box.hidden) { $('refau').pause(); return }
+  const g = t.plan.guitar, src = '/media/guitar/' + encodeURIComponent(edTone), p = (c, t) => el('p', {className: c, textContent: t}); if ($('refau').dataset.t !== edTone) { $('refau').dataset.t = edTone; $('refau').src = src }
+  $('plan').replaceChildren(p('hint', 'Acima, a guitarra separada da música: toque e compare de ouvido.'),
+    p('', `Ganho ${({clean: 'limpo', crunch: 'crunch', drive: 'drive'})[a.gain] || a.gain} (confiança ${a.gain_confidence}), ${a.delay_ms ? `eco de ${br(a.delay_ms, 0)} ms` : 'sem eco detectado'}${a.reverb?.rt60 ? `, reverb de ~${br(a.reverb.rt60)} s` : ''}${a.bpm ? `, ${br(a.bpm)} BPM` : ''}.`),
+    ...(g ? [el('h3', {textContent: `Na sua ${g.guitar}: ${g.voicing}`}), ...g.notes.map(n => p('hint', n))] : []), ...(t.plan.avisos || []).map(w => p('warn', w)),
+    p('hint', 'A análise não mede modulação (chorus, phaser, flanger), wah, o microfone exato nem o captador. Se você ouvir algo disso na música, ponha na Sala.'));
+  $('nocabs').hidden = !!lib.cabs; mres(t.plan.match);
+}
+const closeDrawers = () => { songPanel(false); $('rtune').hidden = true; $('room').classList.remove('tuning') };
 function progress() { if (S.job && $('tuneprog')) $('tuneprog').textContent = S.job + (S.progress ? ': ' + S.progress : '…') }
 function tuneResult(r) {
   const label = k => WANT.find(w => w[0] === k)?.[1] || k, box = el('div', {className: 'tres'}), sign = v => (v > 0 ? '+' : '') + br(v);
@@ -350,7 +390,7 @@ function tuneResult(r) {
   if (r.ref) box.append(el('p', {className: 'okk', textContent: `Distância da gravação: de ${br(r.start, 1)} para ${br(r.end, 1)} (menor é melhor).`}));
   else for (const x of r.rows.filter(x => x.asked)) box.append(el('p', {className: x.ok ? 'okk' : 'warn', textContent: x.name === 'saturacao' ? `Drive: ${x.ok ? 'chegou no pedido' : `mudou ${br(Math.abs(x.got / x.want) * 100, 0)}% do pedido`}` : `${label(x.name)}: pediu ${sign(x.want)} dB, deu ${sign(x.got)} dB`}));
   if (!r.reached && !r.ref) box.append(el('p', {className: 'hint', textContent: r.edge.length ? `Chegou ao limite deste ajuste em ${r.edge.join(', ')}. Para ir além, troque o equipamento ou rode de novo a partir daqui.` : ed.some(b => b.category === 'EQ' && !b.off) ? 'Os knobs desta corrente não alcançam o pedido inteiro.' : 'Um EQ na corrente daria mais alcance.'}));
-  box.append(el('h3', {textContent: 'Knobs que mudaram'}), el('ul', {}, ...r.moves.map(m => el('li', {textContent: `${title(r.blocks[m.slot]) || m.block}, ${m.name}: ${br(m.from, 1)} → ${br(m.to, 1)}`}))), el('p', {className: 'hint', textContent: 'Alterne A e B (teclas A e B). O ouvido decide.'}));
+  box.append(el('h3', {textContent: 'Knobs que mudaram'}), el('ul', {}, ...r.moves.map(m => el('li', {textContent: `${title(r.blocks.find(b => b.slot === m.slot) || {category: '', model: m.block, knobs: []})}, ${m.name}: ${br(m.from, 1)} → ${br(m.to, 1)}`}))), el('p', {className: 'hint', textContent: 'Alterne A e B (teclas A e B). O ouvido decide.'}));
   return box;
 }
 function tuneDone(r) {
@@ -367,31 +407,29 @@ function tuneDone(r) {
 /* ---------- barra ---------- */
 function bar() {
   const l = !!listening(), h = hist[ab.cur]; $('abA').setAttribute('aria-pressed', ab.cur === 'A'); $('abB').setAttribute('aria-pressed', ab.cur === 'B'); $('rundo').disabled = !(h?.at > 0); $('rredo').disabled = !(h && h.at < h.list.length - 1);
-  $('rlisten').classList.toggle('on', l); $('rlisten').lastChild.textContent = l ? `Tocando no ${S.audition.slot} (parar)` : 'Ouvir na pedaleira'; $('room').classList.toggle('live', l);
+  $('rlisten').classList.toggle('on', l); $('rlisten').lastChild.textContent = l ? `Ao vivo no ${S.audition.slot} (parar)` : 'Ouvir na pedaleira'; $('room').classList.toggle('live', l);
   if (document.activeElement !== $('rbpm')) $('rbpm').value = bpm ?? ''; $('rfind').hidden = !!bpm || !lib.tracks.includes(edTone + '.wav');
+  const s = ed && planOf()?.source; $('rname').firstChild.textContent = ed ? toneName(edTone) : 'Abrir um timbre'; $('rname').lastChild.textContent = ed ? toneFrom(toneBy(edTone)) : 'patch, clonado ou do zero';
+  $('rsave').disabled = !ed?.length; $('rsave').textContent = s ? `Gravar no ${s.patch}…` : 'Gravar patch…'; for (const b of ['rlisten', 'abA', 'abB']) $(b).disabled = !ed?.length || b === 'rlisten' && !!S.job;
   const t = ed && CAT ? ed.reduce((a, b) => a + (CAT[b.category]?.dsp ?? .05), 0) : 0; $('rdsp').className = 'dsp' + (t > 1 ? ' over' : t > .85 ? ' hot' : ''); $('rdsp').querySelector('i').style.width = Math.min(100, t * 100) + '%'; $('rdsp').querySelector('b').textContent = `${Math.round(t * 100)}%` + (t > 1 ? ' não cabe' : '');
-}
-function mini() {
-  $('chain').replaceChildren(...(ed && CAT ? [el('span', {className: 'arr', textContent: 'guitarra →'}), ...ed.flatMap((b, i) => [el('button', {title: `${CATN[b.category] || b.category}: ${title(b)}`, style: b.off ? 'opacity:.45' : '', onclick: () => { tab('sala'); walk(i) }}, svg(b.category, modelOf(b), 30), el('span', {textContent: title(b)})), el('span', {className: 'arr', textContent: '→'})]), el('span', {className: 'arr', textContent: 'saída'})] : [])); $('chain').hidden = !ed;
 }
 function setBpm(v) { v = clamp(Math.round(v * 10) / 10, 30, 300); if (!Number.isFinite(v) || !ed) return; bpm = v; for (const b of ed) for (const p of times(b)) if (b.sync?.[p.i]) { const ms = noteMs(b.sync[p.i]), k = b.knobs.find(k => k.index === p.i); if (ms >= p.min && ms <= p.max && k) k.value = snap(p, ms); else delete b.sync[p.i] } commit() }
 let rt = []; function rtap() { const n = performance.now(); if (rt.length && n - rt.at(-1) > 2200) rt = []; rt.push(n); rt = rt.slice(-9); if (rt.length > 2) setBpm(60000 / ((rt.at(-1) - rt[0]) / (rt.length - 1))) }
 const listen = () => { if (listening()) return go('tone/stop'); if (!ed?.length) return say('Ponha ao menos um bloco antes de ouvir.', 1); clearTimeout(saveT); unsaved = null; whole = false; pend.clear(); go('tone/listen', clone(payload())) };
-$('tlisten').onclick = $('rlisten').onclick = listen;
-$('toroom').onclick = () => tab('sala'); /* sair da sala: salva o que falta e relê o plano, para a tabela do passo Timbre mostrar a corrente de agora */
-const leave = async () => { await flush(); tab('timbre'); for (let i = 0; i < 80 && sending; i++) await new Promise(r => setTimeout(r, 100)); refresh().catch(e => say(e.message, 1)) };
-$('rback').onclick = leave; $('rsave').onclick = async () => { await leave(); $('tgravar').scrollIntoView({block: 'start'}) };
-$('rtone').onchange = () => { record(); $('tone').value = $('rtone').value; $('tone').onchange() };
+$('rlisten').onclick = listen;
+/* sair da sala: salva o que falta no computador e volta para a tela de onde voce veio */
+const leave = async () => { const p = planOf(), n = ed && p?.source ? delta().list.length : 0; await flush(); tab(back); if (n) say(`Seus ajustes no ${p.source.patch} ficaram guardados no computador. Para ficarem na pedaleira, grave o patch na Sala.`) };
+$('rback').onclick = leave; $('rsave').onclick = () => saveBox(); $('rname').onclick = () => openBox(); $('songx').onclick = () => songPanel(false);
 $('abA').onclick = () => pickAB('A'); $('abB').onclick = () => pickAB('B'); $('abeq').onclick = level; $('rundo').onclick = () => undo(-1); $('rredo').onclick = () => undo(1);
 $('rbpm').onchange = () => { if ($('rbpm').value) setBpm(+$('rbpm').value) }; $('rtap').onpointerdown = e => { e.preventDefault(); rtap() }; $('rtap').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); rtap() } };
 $('rfind').onclick = async () => { const b = $('rfind'); b.disabled = true; b.textContent = 'Ouvindo…'; try { setBpm((await post('tempo', {track: edTone + '.wav'})).bpm) } catch (e) { say(e.message, 1) } finally { b.disabled = false; b.textContent = 'Da música' } };
 $('rprev').onclick = () => walk(view - 1); $('rnext').onclick = () => walk(view + 1);
 addEventListener('keydown', e => {
-  if ($('sala').hidden || document.querySelector('.shop') || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !ed) return; const k = e.key.toLowerCase(), btn = e.target.tagName === 'BUTTON';
+  if ($('sala').hidden || document.querySelector('.shop,.dlg') || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !ed) return; const k = e.key.toLowerCase(), btn = e.target.tagName === 'BUTTON';
   if ((e.ctrlKey || e.metaKey) && k === 'z') undo(e.shiftKey ? 1 : -1); else if (e.ctrlKey || e.metaKey) return;
   else if (e.altKey && view != null && (k === 'arrowleft' || k === 'arrowright')) step(k === 'arrowleft' ? -1 : 1);
   else if (k === 'arrowleft' && view > 0) walk(view - 1); else if (k === 'arrowright' && view != null && view < ed.length - 1) walk(view + 1);
-  else if (k === 'escape' && !$('rtune').hidden) tunePanel(false); else if (k === 'escape' && view != null) walk(null); else if (k === ' ' && view != null && !btn) toggle(view); else if (k === 'a') pickAB('A'); else if (k === 'b') pickAB('B'); else if (k === 't' && !e.repeat) rtap(); else return;
+  else if (k === 'escape' && !$('rtune').hidden) tunePanel(false); else if (k === 'escape' && !$('rsong').hidden) songPanel(false); else if (k === 'escape' && view != null) walk(null); else if (k === ' ' && view != null && !btn) toggle(view); else if (k === 'a') pickAB('A'); else if (k === 'b') pickAB('B'); else if (k === 't' && !e.repeat) rtap(); else if (k === 'o') openBox(); else return;
   e.preventDefault();
 });
 new ResizeObserver(() => fit()).observe($('room'));
@@ -399,7 +437,7 @@ let was = null, pk = -120, prevJob = null, resend = false, seenTune = null;
 es.addEventListener('message', () => {
   const l = S.levels || {}; hear(l);
   // qualquer tarefa na pedaleira recarrega o patch: o timbre que estava tocando volta inteiro
-  if (prevJob && !S.job) { if (!/^Montando|^Voltando/.test(prevJob)) resend = true; const r = S.job_result?.out?.tune; if (r && seenTune !== S.jid) { seenTune = S.jid; tuneDone(r) } else tunePanel() }
+  if (prevJob && !S.job) { if (!/^(Montando|Voltando|Gravando na Ampero|Abrindo o patch)/.test(prevJob)) resend = true; const r = S.job_result?.out?.tune; if (r && seenTune !== S.jid) { seenTune = S.jid; tuneDone(r) } else tunePanel() }
   else if (!prevJob && S.job) tunePanel(); else progress();
   prevJob = S.job; if (resend && !S.job && ed) { resend = false; if (listening()) { whole = true; pump() } } if ($('sala').hidden) return; const on = !!listening(); if (on !== was) { was = on; bar(); if (ed?.length) wires() }
   for (const [id, k] of [['vin', 'dry'], ['vout', 'wet']]) $(id).style.clipPath = `inset(${100 - clamp(((l[k] ?? -180) + 60) / 60, 0, 1) * 100}% 0 0 0)`;

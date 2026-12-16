@@ -260,6 +260,11 @@ def safe(base, name, ext=""):
     return p
 
 
+def patch_label(v):
+    if not isinstance(v, str) or not re.fullmatch(r"A([1-9]|[1-5]\d|60)-[1-5]", v): raise Fail("patch invalido (ex.: A58-2)")
+    return v
+
+
 def search(q):
     q = (q or "").strip()[:200]
     if not q: raise Fail("digite uma busca ou cole um link")
@@ -312,7 +317,7 @@ def library():
     ls = lambda p, g: sorted((x for x in p.glob(g)), key=lambda x: x.stat().st_mtime, reverse=True) if p.exists() else []
     tones = []
     for p in ls(gr.ROOT / "tones", "*/plan.json"):
-        tones.append({"name": p.parent.name, "plan": json.loads(p.read_text())})
+        tones.append({"name": p.parent.name, "plan": json.loads(p.read_text()), "at": int(p.stat().st_mtime)})
     blank = []
     for p in ls(gr.ROOT / "backups", "*/resumo.json")[:1]:
         used = {x.name.rsplit("-", 2)[0] for x in (gr.ROOT / "backups").glob("A*-*.bin")}     # ja recebeu tentativa de gravacao
@@ -320,6 +325,18 @@ def library():
     return {"tracks": [x.name for x in ls(gr.TRACKS, "*.wav")], "takes": [x.parent.name for x in ls(gr.TAKES, "*/audio.f32")],
             "outs": [x.name for x in ls(gr.OUT, "*.mp4")], "tones": tones, "blank": blank, "config": gr.cfg(), "guitars": guitars.load(),
             "voicings": [{"key": k, "label": l} for k, l, _ in guitars.voicings(guitars.active())], "cabs": (gr.ROOT / "cabs.json").exists()}
+
+
+_PLUG = {"at": 0, "on": False}
+
+
+def plugged():
+    """A pedaleira esta no USB? Olha so a lista de placas do kernel (no maximo 1x por segundo), sem falar com ela."""
+    if time.monotonic() - _PLUG["at"] > 1:
+        try: on = any("Ampero" in p.read_text()[:80] for p in Path("/proc/asound").glob("card*/midi0"))
+        except OSError: on = False           # desligada no meio da leitura
+        _PLUG.update(at=time.monotonic(), on=on)
+    return _PLUG["on"]
 
 
 def sink_id():
@@ -374,33 +391,48 @@ def catalog():
     return _CAT["v"]
 
 
+def seats(blocks):
+    """Posicao de cada bloco na pedaleira (0-11). A interface manda; se vier errada ou faltando, ocupa em sequencia."""
+    s = [b.get("slot") for b in blocks]
+    ok = all(type(x) is int and 0 <= x < 12 for x in s) and all(a < b for a, b in zip(s, s[1:]))
+    return s if ok else list(range(len(blocks)))
+
+
 def save_plan(tone, blocks, bpm=None):
     import beats, pedal
     p = safe(gr.ROOT / "tones", tone) / "plan.json"
     plan = json.loads(p.read_text()); old = {(b["category"], b["model"]): b for b in plan["blocks"]}
-    if not isinstance(blocks, list) or len(blocks) > 12: raise Fail("no maximo 12 blocos")
+    if not isinstance(blocks, list) or len(blocks) > 12 or not all(isinstance(b, dict) for b in blocks): raise Fail("no maximo 12 blocos")
+    came = {}                                    # blocos do patch original: valores e modelos dele valem como estao
+    for b in (plan.get("source") or {}).get("blocks", []): came.setdefault((b["category"], b["model"]), []).append(b)
     cat, out = catalog(), []
-    for i, b in enumerate(blocks):
-        c = cat.get(b.get("category")); m = next((m for m in (c or {}).get("models", []) if m["name"] == b.get("model")), None)
-        if not m: raise Fail(f"modelo invalido: {b.get('category')} {b.get('model')}")
+    for i, b in zip(seats(blocks), blocks):
+        key = (b.get("category"), b.get("model")); c = cat.get(key[0]); m = next((m for m in (c or {}).get("models", []) if m["name"] == key[1]), None)
+        if not m and key in came:                # ex.: User IR que nao esta na lista lida da pedaleira
+            s = came[key][0]; c = {"name": key[0]}
+            m = {"name": key[1], "based_on": s["based_on"], "params": [{"i": k["index"], "name": k["name"], "min": -1e6, "max": 1e6} for k in s["knobs"]]}
+        if not m: raise Fail(f"modelo invalido: {key[0]} {key[1]}")
         ps = {p["i"]: p for p in m["params"]}; knobs = []
         for k in b.get("knobs", []):
             pr = ps.get(int(k.get("index", -1)))
             if not pr: raise Fail(f"knob invalido em {m['name']}")
-            knobs.append({"index": pr["i"], "name": pr["name"], "value": float(min(max(float(k["value"]), pr["min"]), pr["max"]))})
+            v = num(k["value"], -1e6, 1e6, pr["name"])
+            # o patch pode guardar valor fora da faixa do knob (delay em Sync guarda a figura no lugar dos ms): sem mexer, fica igual
+            as_is = any(x["index"] == pr["i"] and abs(x["value"] - v) < 1e-6 for s in came.get(key, []) for x in s["knobs"])
+            knobs.append({"index": pr["i"], "name": pr["name"], "value": v if as_is else float(min(max(v, pr["min"]), pr["max"]))})
         sync = {}                                # {indice do knob de tempo: figura}, ex. {"1": "1/8."}
         for i_, n in (b["sync"].items() if isinstance(b.get("sync"), dict) else ()):
             if not str(i_).isdigit() or int(i_) not in ps or n not in beats.NOTES: raise Fail("nota de delay invalida")
             sync[str(int(i_))] = n
         prev = old.get((c["name"], m["name"]))
         out.append({"slot": i, "category": c["name"], "model": m["name"], "based_on": m["based_on"], "knobs": knobs,
-                    "why": prev["why"] if prev else "escolhido por voce", **{k: prev[k] for k in ("confidence", "placeholder") if prev and k in prev},
+                    "why": prev["why"] if prev else "" if key in came else "escolhido por voce", **{k: prev[k] for k in ("confidence", "placeholder") if prev and k in prev},
                     **({"off": True} if b.get("off") else {}), **({"sync": sync} if sync else {})})
     plan["blocks"] = out; plan["edited"] = True
     gone = (plan.get("dsp") or {}).get("removidos"); plan["dsp"] = pedal.dsp_estimate(out)
     if gone: plan["dsp"]["removidos"] = gone
     if bpm is not None: plan["bpm"] = num(bpm, 30, 300, "BPM")
-    p.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    pedal.save_json(p, plan)
     return p
 
 
@@ -520,10 +552,26 @@ def pedal_live(*args):
 
 def api(path, b):
     if path == "catalog": return catalog()
+    if path == "tone/new":
+        name = str(b.get("name") or "").strip()[:40]
+        if not re.search(r"\w", name): raise Fail("de um nome ao timbre")
+        start = b.get("start", "vazio")
+        if start not in ("vazio", "limpo", "crunch", "drive"): raise Fail("ponto de partida invalido")
+        dest = [f"--dest={patch_label(b['dest'])}"] if b.get("dest") else []
+        r = subprocess.run([str(ROOT / "guitartone"), "new", f"--start={start}", *dest, "--", name], capture_output=True, text=True, cwd=ROOT, timeout=60)
+        if r.returncode: raise Fail((r.stderr or r.stdout).strip()[-300:])
+        return {"tone": re.search(r"^NOVO (.+)$", r.stdout, re.M)[1]}
+    if path == "tone/trash":                     # sai da lista, mas fica guardado em tones/.lixeira
+        d = safe(gr.ROOT / "tones", b.get("tone"))
+        if STATE["job"]: raise Fail(f"aguarde: {STATE['job']}")
+        if (STATE["audition"] or {}).get("tone") == d.name: raise Fail("este timbre esta tocando na pedaleira: pare antes")
+        bin_ = gr.ROOT / "tones" / ".lixeira"; bin_.mkdir(exist_ok=True); d.rename(bin_ / f"{d.name}-{int(time.time())}")
+        return {"ok": True}
     if path == "tone/save":
         save_plan(b.get("tone"), b.get("blocks"), b.get("bpm")); return {"ok": True}
     if path == "tone/live":
         if not STATE["audition"] or STATE["audition"]["tone"] != b.get("tone"): raise Fail("este timbre nao esta tocando na pedaleira")
+        if STATE["job"]: raise Fail(f"aguarde: {STATE['job']}")     # antes de salvar: a gravacao em curso tambem escreve o plano
         return pedal_live("audition", save_plan(b.get("tone"), b.get("blocks"), b.get("bpm")), "--live")
     if path == "tone/param":
         return pedal_live("set", int(num(b.get("slot"), 0, 11, "slot")), int(num(b.get("index"), 0, 40, "knob")), num(b.get("value"), -100000, 100000, "valor"))
@@ -652,6 +700,15 @@ def api(path, b):
         if STATE["rec"] != "idle": raise Fail("gravando: espere terminar")
         return save_settings(b)
     elif path == "slots/files": return slot_files()
+    elif path == "patch/open":
+        lab = "atual" if b.get("patch") == "atual" else patch_label(b.get("patch"))
+        if STATE["job"]: raise Fail(f"aguarde: {STATE['job']}")
+        def opened(o):
+            r = json.loads(next(l for l in reversed(o.splitlines()) if l.startswith("PATCH "))[6:])
+            bump(audition={"tone": r["tone"], "slot": r["slot"], "start": r["start"]} if r["live"] else None)
+            return {"opened": r}
+        bump(audition=None)                      # abrir seleciona o patch: o que estava em teste para de tocar
+        job("Abrindo o patch que esta tocando" if lab == "atual" else f"Abrindo o patch {lab}", [ROOT / "guitartone", "patch-open", lab], opened, cancellable=False, quiet=False)
     elif path == "patches/list":
         job("Lendo os patches", [ROOT / "guitartone", "patch-list"], lambda o: {"patches": json.loads(next(l for l in reversed(o.splitlines()) if l.startswith("PATCHES "))[8:])},
             cancellable=False, quiet=False)
@@ -674,12 +731,20 @@ def api(path, b):
             lambda o: {"slots_sent": o.strip().splitlines()[-1]}, cancellable=False, quiet=False)       # interromper SysEx no meio pode travar
     elif path == "tone/apply":
         if b.get("write"): bump(audition=None)
-        # nunca --force-firmware; --overwrite so com confirmacao propria na interface (o guitartone faz backup antes)
+        # nunca --force-firmware; o guitartone faz backup do destino antes
         plan = safe(gr.ROOT / "tones", b.get("tone")) / "plan.json"
-        if not re.fullmatch(r"A(60|[1-5]?\d)-[1-5]", b.get("dest", "")) : raise Fail("destino invalido (ex.: A58-2)")
+        dest = patch_label(b.get("dest"))
         name = str(b.get("name") or "").strip()
         if not re.fullmatch(r"[A-Za-z0-9 ][ -~]{0,15}", name): raise Fail("nome: ate 16 caracteres sem acento")
-        job("Gravando na Ampero" if b.get("write") else "Simulando", [ROOT / "guitartone", "apply", plan, b["dest"], name, *(["--write"] if b.get("write") else []), *(["--overwrite"] if b.get("write") and b.get("overwrite") is True else [])],
+        # --update so quando o destino e o patch de onde o timbre veio; --overwrite so com confirmacao propria na interface
+        flags = ["--write", *(["--overwrite"] if b.get("overwrite") is True else []), *(["--update"] if b.get("update") is True else [])] if b.get("write") else []
+        def applied(o):
+            line = next((l for l in reversed(o.splitlines()) if l.startswith("APLICADO ")), None)
+            if not line: return o.strip()[-3000:]
+            r = json.loads(line[9:])
+            if r.get("slot"): bump(audition={"tone": r["tone"], "slot": r["slot"], "start": r["start"]})
+            return {"applied": r}
+        job("Gravando na Ampero" if b.get("write") else "Simulando", [ROOT / "guitartone", "apply", plan, dest, name, *flags], applied,
             cancellable=not b.get("write"))        # interromper SysEx no meio pode travar a pedaleira
     else: raise Fail("rota desconhecida")
     return {"ok": True}
@@ -723,6 +788,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, f.read_bytes(), {"js": "text/javascript", "svg": "image/svg+xml", "css": "text/css"}[m[2]] + "; charset=utf-8")
             if u.path == "/preview.mp4": return self.media(safe(gr.TAKES, parse_qs(u.query).get("take", [""])[0]) / "preview.mp4", False)
             if u.path == "/stem": return self.send(200, stem_wav(parse_qs(u.query)), "audio/wav")
+            if m := re.fullmatch(r"/media/guitar/([^/]+)", unquote(u.path)):       # a guitarra separada da musica, para comparar de ouvido
+                f = safe(gr.ROOT / "tones", m[1]) / "guitarra.wav"
+                return self.media(f, False) if f.is_file() else self.send(404)
             m = re.fullmatch(r"/media/(out|track)/([^/]+)", unquote(u.path))
             if m: return self.media(safe(gr.OUT if m[1] == "out" else gr.TRACKS, m[2]), "dl" in parse_qs(u.query))
             self.send(404)
@@ -745,10 +813,13 @@ class H(BaseHTTPRequestHandler):
         self.close_connection = True
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Cache-Control", "no-store"); self.end_headers()
         with METERS.lock: METERS.clients += 1
+        sent = None
         try:
             while True:
-                METERS.ensure()
-                self.wfile.write(f"data: {json.dumps({**STATE, 'levels': METERS.levels})}\n\n".encode()); self.wfile.flush()
+                METERS.ensure(); s = {**STATE, "pedal": plugged(), "levels": METERS.levels}
+                if s["rev"] == sent: del s["job_result"]        # a lista de patches tem mais de 100 KB: vai so quando algo muda
+                sent = s["rev"]
+                self.wfile.write(f"data: {json.dumps(s)}\n\n".encode()); self.wfile.flush()
                 time.sleep(0.1)
         finally: METERS.leave()
 

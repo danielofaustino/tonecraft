@@ -64,6 +64,11 @@ def ir_vendor(model):
     return local().get("factory_ir_vendor", {}).get(model, FACTORY_IR_VENDOR_DEFAULT)
 
 
+def save_json(path, obj):
+    """Troca o arquivo de uma vez: quem estiver lendo nunca pega metade."""
+    tmp = Path(path).with_suffix(".tmp"); tmp.write_text(json.dumps(obj, indent=1, ensure_ascii=False)); tmp.replace(path)
+
+
 def local():
     return json.loads(LOCAL.read_text()) if LOCAL.exists() else {}
 
