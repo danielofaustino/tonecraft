@@ -20,12 +20,22 @@ DEFAULT = {"name": "Minha guitarra", "pickups": {p: {"type": t, "model": ""} for
            "strings": "", "tuning": "E padrão", "measures": {}}
 
 
+# quem comeca com o app em ingles recebe a guitarra de exemplo em ingles; depois de salvo, o nome e da pessoa e nunca muda
+DEFAULT_EN = {**DEFAULT, "name": "My guitar", "split_control": "push-pull on the tone knob", "tuning": "E standard"}
+
+
+def _default():
+    try: en = json.loads(FILE.with_name("config.json").read_text()).get("lang") == "en"
+    except (OSError, ValueError, AttributeError): en = False
+    return DEFAULT_EN if en else DEFAULT
+
+
 class Bad(ValueError):
     pass
 
 
 def load():
-    d = json.loads(FILE.read_text()) if FILE.exists() else {"active": 0, "guitars": [DEFAULT]}
+    d = json.loads(FILE.read_text()) if FILE.exists() else {"active": 0, "guitars": [_default()]}
     d["active"] = min(max(int(d.get("active", 0)), 0), len(d["guitars"]) - 1)
     return d
 

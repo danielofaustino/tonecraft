@@ -1,10 +1,10 @@
 /* Sala de timbre: a corrente da Ampero como equipamento na sua frente. Todo timbre passa por aqui: patch da pedaleira, clonado de video ou do zero.
    Usa $, el, post, say, go, S, lib, CAT, ed do index.html e os dialogos de flow.js. */
 const HEAD = ['AMP', 'PRE AMP', 'NAM', 'CLONE'], BOX = ['CAB', 'IR'];
-const CATN = {DYN: 'Dinâmica', FREQ: 'Filtro e pitch', WAH: 'Wah', DRV: 'Drive', AMP: 'Amp', 'PRE AMP': 'Pré-amp', NAM: 'NAM', CLONE: 'Sound Clone', CAB: 'Caixa', IR: 'IR', EQ: 'EQ', MOD: 'Modulação', DLY: 'Delay', RVB: 'Reverb', VOL: 'Volume'};
+const CATN = {DYN: tl('Dinâmica'), FREQ: tl('Filtro e pitch'), WAH: 'Wah', DRV: 'Drive', AMP: 'Amp', 'PRE AMP': tl('Pré-amp'), NAM: 'NAM', CLONE: 'Sound Clone', CAB: tl('Caixa'), IR: 'IR', EQ: 'EQ', MOD: tl('Modulação'), DLY: 'Delay', RVB: 'Reverb', VOL: 'Volume'};
 const NOTE = {'1/2': 2, '1/4.': 1.5, '1/4': 1, '1/4T': 2 / 3, '1/8.': .75, '1/8': .5, '1/8T': 1 / 3, '1/16.': .375, '1/16': .25};   // em batidas (igual a beats.py)
-const noteName = n => n.replace('.', ' pontuada').replace('T', ' tercina');
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), br = (v, d = 1) => (+v).toLocaleString('pt-BR', {maximumFractionDigits: d}), clone = x => JSON.parse(JSON.stringify(x));
+const noteName = n => n.replace('.', tl(' pontuada')).replace('T', tl(' tercina'));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), br = (v, d = 1) => (+v).toLocaleString(LOCALE, {maximumFractionDigits: d}), clone = x => JSON.parse(JSON.stringify(x));
 const modelOf = b => model(b.category, b.model) || {name: b.model, label: b.model, params: []};
 const title = b => modelOf(b).label.replace(/^(NAM Slot|User IR|Sound Clone) \d+: /, '');
 
@@ -27,7 +27,7 @@ const syncOf = (b, p) => { const m = /^(Time|Rate)(?: ([LR\d]))?$/.exec(p.name);
 const synced = (b, p) => { const s = syncOf(b, p); return !!s && !!val(b, s) };
 function fmt(b, p, v) {
   if (synced(b, p)) return 'Sync';
-  if (isSwitch(p)) return p.max - p.min === 1 && p.min === 0 ? (v ? 'lig.' : 'desl.') : br(v, 0);
+  if (isSwitch(p)) return p.max - p.min === 1 && p.min === 0 ? (v ? tl('lig.') : tl('desl.')) : br(v, 0);
   if (unit(b, p) === ' Hz' && v >= 1000) return br(v / 1000, 1) + ' kHz';
   return br(v, 2) + unit(b, p);
 }
@@ -58,7 +58,7 @@ function seat(x) {
 }
 /* um resultado calculado (clonagem de novo, aproximar) entra na outra versao: o que voce ja tinha ajustado continua na atual */
 const alt = x => x === 'A' ? 'B' : 'A';
-function other(blocks, why) { const x = alt(ab.cur); delete ab.fin; into(x, blocks); say(`${why} na versão ${x}. Compare com a ${alt(x)}.`) }
+function other(blocks, why) { const x = alt(ab.cur); delete ab.fin; into(x, blocks); say(tl`${why} na versão ${x}. Compare com a ${alt(x)}.`) }
 /* poe uma corrente inteira na versao x e passa para ela; o que estava la volta com Ctrl+Z */
 function into(x, blocks) {
   const h = hist[x] ??= {list: [], at: -1}; if (ab[x] && !h.list.length) { h.list.push(JSON.stringify(ab[x])); h.at = 0 }
@@ -93,7 +93,7 @@ function setKnob(i, p, v) {
   const b = ed[i]; v = snap(p, v); let k = b.knobs.find(k => k.index === p.i);
   if ((k ? k.value : p.def) === v) return;
   if (!k) b.knobs.push(k = {index: p.i, name: p.name, value: v}); k.value = v;
-  if (synced(b, p)) { const s = syncOf(b, p); say('O Sync deste bloco foi desligado: agora vale o valor do knob.'); setKnob(i, s, 0) }
+  if (synced(b, p)) { const s = syncOf(b, p); say(tl('O Sync deste bloco foi desligado: agora vale o valor do knob.')); setKnob(i, s, 0) }
   if (b.sync?.[p.i] && Math.abs(v - noteMs(b.sync[p.i])) > 1) delete b.sync[p.i];
   acc[ab.cur] = null; paint(i, p); saveSoon();
   if (listening()) { pend.set(b.slot + '.' + p.i, {slot: b.slot, index: p.i, value: v}); pump() }
@@ -109,7 +109,7 @@ function pickAB(x) {
   record(); const first = !ab[x]; if (first) ab[x] = clone(ed);
   ab.cur = x; ed = clone(ab[x]); if (view != null && view >= ed.length) view = null;
   const keep = acc[x]; commit(); acc[x] = keep; accFrom = performance.now() + 900;
-  if (first) say(`${x} começou igual a ${x === 'A' ? 'B' : 'A'}. Mude o que quiser e alterne para comparar.`);
+  if (first) say(tl`${x} começou igual a ${x === 'A' ? 'B' : 'A'}. Mude o que quiser e alterne para comparar.`);
 }
 /* volume de cada versao = som com efeito menos som seco, enquanto voce toca (nao depende da forca da mao) */
 const gainOf = x => acc[x]?.n >= 25 ? 10 * Math.log10(acc[x].w / acc[x].d) : null;
@@ -120,10 +120,10 @@ function hear(l) {
 function level() {
   const a = gainOf('A'), b = gainOf('B'); if (a == null || b == null) return;
   const diff = ab.cur === 'A' ? a - b : b - a, i = ed.findIndex(b => b.category === 'NAM' && !b.off);
-  if (i < 0) return say(`A versão ${ab.cur} está ${br(Math.abs(diff))} dB mais ${diff > 0 ? 'alta' : 'baixa'}. Sem NAM não há knob em dB para igualar sozinho: ajuste o volume do amp ou da caixa.`);
+  if (i < 0) return say(tl`A versão ${ab.cur} está ${br(Math.abs(diff))} dB mais ${diff > 0 ? tl('alta') : tl('baixa')}. Sem NAM não há knob em dB para igualar sozinho: ajuste o volume do amp ou da caixa.`);
   const p = modelOf(ed[i]).params.find(p => p.i === 1), want = val(ed[i], p) - diff, v = snap(p, want);
   setKnob(i, p, v); record();
-  say(`Output do NAM em ${br(v)} dB na versão ${ab.cur}.` + (Math.abs(want - v) > .5 ? ' Chegou ao limite do knob; ainda sobra diferença.' : ''));
+  say(tl`Output do NAM em ${br(v)} dB na versão ${ab.cur}.` + (Math.abs(want - v) > .5 ? tl(' Chegou ao limite do knob; ainda sobra diferença.') : ''));
 }
 
 /* ---------- desenho do equipamento ---------- */
@@ -143,7 +143,7 @@ function control(i, p, near, kind) {
   const e = el('div', {className: kind}, ...(kind === 'f' ? [vl, el('span', {className: 'tr'}, el('i')), lb] : [el('span', {className: 'ring'}), el('span', {className: 'cap'}), lb, vl]));
   const f = () => { const v = val(ed[i], p); e.style.setProperty('--f', toF(p, v)); e.classList.toggle('mod', v !== p.def); vl.textContent = fmt(b, p, v); if (near) { e.setAttribute('aria-valuenow', v); e.setAttribute('aria-valuetext', vl.textContent) } };
   if (near) {
-    Object.assign(e, {tabIndex: 0, role: 'slider', title: `${p.name}: arraste para cima ou para baixo; Shift = fino; duplo clique = padrão; clique no número para digitar`});
+    Object.assign(e, {tabIndex: 0, role: 'slider', title: tl`${p.name}: arraste para cima ou para baixo; Shift = fino; duplo clique = padrão; clique no número para digitar`});
     e.setAttribute('aria-label', p.name); e.setAttribute('aria-valuemin', p.min); e.setAttribute('aria-valuemax', p.max); if (kind === 'f') e.setAttribute('aria-orientation', 'vertical');
     const F = () => toF(p, val(ed[i], p)), nudge = d => { const v = val(ed[i], p), w = fromF(p, clamp(F() + d, 0, 1)); setKnob(i, p, w === v ? v + Math.sign(d) * (p.step || 1) : w) };
     e.onpointerdown = ev => {
@@ -160,8 +160,8 @@ function control(i, p, near, kind) {
       ev.preventDefault(); ev.stopPropagation();
     };
     const type = () => {
-      if (e.querySelector('input')) return; const q = el('input', {type: 'text', value: String(+val(ed[i], p).toFixed(2)).replace('.', ',')}); q.setAttribute('aria-label', `${p.name}, valor exato`);
-      let done = false; const end = ok => { if (done) return; done = true; const v = parseFloat(q.value.replace(',', '.')); q.remove(); if (ok && Number.isFinite(v)) { setKnob(i, p, v); record() } e.focus() };
+      if (e.querySelector('input')) return; const q = el('input', {type: 'text', value: String(+val(ed[i], p).toFixed(2)).replace('.', EN_ON ? '.' : ',')}); q.setAttribute('aria-label', tl`${p.name}, valor exato`);
+      let done = false; const end = ok => { if (done) return; done = true; const v = langNum(q.value); q.remove(); if (ok && Number.isFinite(v)) { setKnob(i, p, v); record() } e.focus() };
       q.onkeydown = k => { k.stopPropagation(); if (k.key === 'Enter') end(true); if (k.key === 'Escape') end(false) }; q.onblur = () => end(true); e.append(q); q.select();
     };
     vl.style.cursor = 'text'; vl.onclick = type;
@@ -174,7 +174,7 @@ function gear(i, near, stacked) {
   const b = ed[i], m = modelOf(b), L = gearLook(b.category, m), ps = m.params, name = el('div', {className: 'nm'}, el('span', {textContent: title(b)}));
   const bands = ps.filter(isBand), rest = ps.filter(p => !isBand(p)).sort((x, y) => isSwitch(x) - isSwitch(y));
   const panel = max => { const n = rest.length, cols = n <= max ? n : Math.min(max, Math.ceil(n / Math.ceil(n / max))); const e = el('div', {className: 'panel'}, ...rest.map(p => control(i, p, near, isSwitch(p) ? 't' : 'k'))); e.style.setProperty('--cols', Math.max(1, cols)); return e };
-  const power = cls => { const s = el('button', {className: cls, title: b.off ? 'Ligar' : 'Desligar (bypass)', onclick: e => { e.stopPropagation(); toggle(i) }}); s.setAttribute('aria-label', `${title(b)}: ${b.off ? 'ligar' : 'desligar'}`); s.setAttribute('aria-pressed', !b.off); if (!near) s.tabIndex = -1; return s };
+  const power = cls => { const s = el('button', {className: cls, title: b.off ? tl('Ligar') : tl('Desligar (bypass)'), onclick: e => { e.stopPropagation(); toggle(i) }}); s.setAttribute('aria-label', `${title(b)}: ${b.off ? tl('ligar') : tl('desligar')}`); s.setAttribute('aria-pressed', !b.off); if (!near) s.tabIndex = -1; return s };
   let g;
   if (L.kind === 'pedal') {
     const n = rest.length, max = L.shape === 'boss' || L.shape === 'mxr' || L.shape === 'box' ? (n <= 4 ? 2 + (n === 3) : n <= 9 ? 3 : n <= 12 ? 4 : 6) : n <= 8 ? 4 : 6;
@@ -192,7 +192,7 @@ function gear(i, near, stacked) {
     const n = L.speakers, cols = n === 1 ? 1 : 2, rows = Math.max(1, Math.ceil(n / cols)), pos = ps.find(p => p.name === 'Position'), grl = el('div', {className: 'grl'}, ...Array.from({length: n}, () => el('span', {className: 'spk'})));
     grl.style.setProperty('--sc', cols); grl.style.setProperty('--sd', (n === 1 ? 18 + L.inches / 3 : 11 + L.inches / 3) + 'em');
     if (ps.some(p => p.name === 'Mic Type')) {
-      const mic = el(near && pos ? 'button' : 'span', {className: 'mic', title: 'Arraste o microfone: muda Position'}); mic.setAttribute('aria-label', 'Posição do microfone');
+      const mic = el(near && pos ? 'button' : 'span', {className: 'mic', title: tl('Arraste o microfone: muda Position')}); mic.setAttribute('aria-label', tl('Posição do microfone'));
       mic.style.setProperty('--my', 50 / rows); const c = 50 / cols, span = c * .72;
       const f = () => mic.style.setProperty('--mx', c + (pos ? (val(ed[i], pos) - pos.min) / (pos.max - pos.min) : 0) * span);
       if (near && pos) {
@@ -216,13 +216,13 @@ function draw() {
   if (!ed?.length) {
     view = null; $('room').classList.remove('near'); $('rnear').hidden = true; $('rstrip').hidden = true; $('rwire').replaceChildren(); closeDrawers();
     const b = (t, f, pri) => el('button', {className: pri ? 'pri' : '', textContent: t, onclick: f});
-    row.replaceChildren(el('div', {className: 'rempty'}, ...(ed ? [el('p', {textContent: 'A sala está vazia. Comece pelo amp e depois ponha a caixa e os pedais.'}), b('Pôr um amp', () => shop(null, 0, 'AMP'), 1)]
-      : [el('h2', {textContent: 'Qual timbre vai para a sala?'}), el('div', {className: 'row'}, b('Abrir um patch ou timbre', () => openBox(), 1), b('Clonar de um vídeo', () => tab('clonar')), b('Montar do zero', () => newBox()))]))); return;
+    row.replaceChildren(el('div', {className: 'rempty'}, ...(ed ? [el('p', {textContent: tl('A sala está vazia. Comece pelo amp e depois ponha a caixa e os pedais.')}), b(tl('Pôr um amp'), () => shop(null, 0, 'AMP'), 1)]
+      : [el('h2', {textContent: tl('Qual timbre vai para a sala?')}), el('div', {className: 'row'}, b(tl('Abrir um patch ou timbre'), () => openBox(), 1), b(tl('Clonar de um vídeo'), () => tab('clonar')), b(tl('Montar do zero'), () => newBox()))]))); return;
   }
-  const gap = at => { const g = el('button', {className: 'gap', textContent: '+', title: 'Adicionar aqui', onclick: () => shop(null, at)}); g.setAttribute('aria-label', `Adicionar equipamento na posição ${at + 1}`); g.dataset.at = at; return g };
+  const gap = at => { const g = el('button', {className: 'gap', textContent: '+', title: tl('Adicionar aqui'), onclick: () => shop(null, at)}); g.setAttribute('aria-label', tl`Adicionar equipamento na posição ${at + 1}`); g.dataset.at = at; return g };
   row.replaceChildren(gap(0), ...stations().flatMap(s => {
     const e = el('div', {className: 'st', tabIndex: 0, role: 'button'}, el('span', {className: 'tag', textContent: s.map(i => title(ed[i])).join(' + ')}), ...s.map(i => gear(i, false, s.length > 1)));
-    e.setAttribute('aria-label', `${s.map(i => title(ed[i])).join(' e ')}: chegar perto`); e._s = s; drag(e); return [e, gap(s.at(-1) + 1)];
+    e.setAttribute('aria-label', tl`${s.map(i => title(ed[i])).join(tl(' e '))}: chegar perto`); e._s = s; drag(e); return [e, gap(s.at(-1) + 1)];
   }));
   strip(); near(); fit(); if (view != null) row.querySelector(`.g[data-i="${view}"]`).style.visibility = 'hidden'; if (!$('rtune').hidden) tunePanel(true); if (!$('rfin').hidden) finSoon();
 }
@@ -251,9 +251,9 @@ function strip() {
   const chain = el('div', {className: 'chain'}, ...ed.map((b, i) => {
     const c = el('button', {className: 'c' + (b.off ? ' off' : ''), title: `${CATN[b.category] || b.category}: ${title(b)}`, onclick: () => walk(i)}, svg(b.category, modelOf(b), 30), el('span', {textContent: title(b)})); if (view === i) c.setAttribute('aria-current', true); return c;
   }));
-  const add = bt('+ Adicionar', '', () => shop(null, view != null ? view + 1 : ed.length)); add.disabled = ed.length >= 12;
-  box.replaceChildren(chain, el('div', {className: 'acts'}, ...(view != null ? [bt('Ver a sala toda', 'Esc', () => walk(null))] : []), add, DSP,
-    ...(planOf()?.analysis ? [bt('Da gravação', 'O que foi medido na música, e como chegar mais perto dela', () => songPanel($('rsong').hidden), !$('rsong').hidden), bt('Dar acabamento', 'Gate, compressor, cortes e o que mais completa este timbre', () => finPanel($('rfin').hidden), !$('rfin').hidden)] : []), bt('Ajuste fino', 'Diga o que falta no som e deixe a medição girar os knobs', () => tunePanel($('rtune').hidden), !$('rtune').hidden)));
+  const add = bt(tl('+ Adicionar'), '', () => shop(null, view != null ? view + 1 : ed.length)); add.disabled = ed.length >= 12;
+  box.replaceChildren(chain, el('div', {className: 'acts'}, ...(view != null ? [bt(tl('Ver a sala toda'), 'Esc', () => walk(null))] : []), add, DSP,
+    ...(planOf()?.analysis ? [bt(tl('Da gravação'), tl('O que foi medido na música, e como chegar mais perto dela'), () => songPanel($('rsong').hidden), !$('rsong').hidden), bt(tl('Dar acabamento'), tl('Gate, compressor, cortes e o que mais completa este timbre'), () => finPanel($('rfin').hidden), !$('rfin').hidden)] : []), bt(tl('Ajuste fino'), tl('Diga o que falta no som e deixe a medição girar os knobs'), () => tunePanel($('rtune').hidden), !$('rtune').hidden)));
   const c = chain.querySelector('[aria-current]'); chain.scrollLeft = c ? clamp(left, c.offsetLeft - chain.offsetLeft + c.offsetWidth - chain.clientWidth + 20, c.offsetLeft - chain.offsetLeft - 20) : left;
 }
 /* ---------- movimento: tudo parte do que esta na tela agora, entao da para mudar de ideia no meio ---------- */
@@ -313,7 +313,7 @@ const noteMs = n => bpm ? 60000 / bpm * NOTE[n] : NaN;
 const times = b => b.category === 'DLY' ? modelOf(b).params.filter(p => /^Time( [LR\d])?$/.test(p.name)) : [];
 function nearest(ms) { if (!bpm) return null; const n = Object.keys(NOTE).reduce((a, k) => Math.abs(Math.log(ms / noteMs(k))) < Math.abs(Math.log(ms / noteMs(a))) ? k : a), off = 100 * (ms / noteMs(n) - 1); return Math.abs(off) > 6 ? null : {n, off} }
 function setNote(i, p, n) {
-  const b = ed[i], ms = noteMs(n); if (ms > p.max || ms < p.min) return say(`Com ${br(bpm)} BPM essa figura dá ${br(ms, 0)} ms, fora do alcance deste delay.`, 1);
+  const b = ed[i], ms = noteMs(n); if (ms > p.max || ms < p.min) return say(tl`Com ${br(bpm)} BPM essa figura dá ${br(ms, 0)} ms, fora do alcance deste delay.`, 1);
   const put = (p, v) => { const k = b.knobs.find(k => k.index === p.i); if (k) k.value = v; else b.knobs.push({index: p.i, name: p.name, value: v}) };
   put(p, snap(p, ms)); (b.sync ??= {})[p.i] = n;
   const who = p.name.slice(5), s = modelOf(b).params.find(q => [who ? `${who} Sync` : 'Sync', `${p.name} Sync`].includes(q.name)); if (s && val(b, s)) put(s, 0);     // o Sync da pedaleira usaria outro andamento
@@ -321,48 +321,48 @@ function setNote(i, p, n) {
 }
 function info() {
   const i = view, b = ed[i], m = modelOf(b), out = [el('div', {}, el('p', {className: 'hint', textContent: CATN[b.category] || b.category}), el('h2', {textContent: title(b)})), ...(short(m.based_on) && b.category !== 'NAM' ? [el('p', {className: 'hint', textContent: short(m.based_on)})] : [])];
-  out.push(el('div', {className: 'acts'}, el('button', {className: b.off ? 'pri' : '', textContent: b.off ? 'Ligar' : 'Desligar', title: 'Barra de espaço', onclick: () => toggle(i)}), el('button', {textContent: 'Trocar…', onclick: () => shop(i)}),
-    el('button', {textContent: '← Antes', title: 'Alt + seta', disabled: !i, onclick: () => step(-1)}), el('button', {textContent: 'Depois →', title: 'Alt + seta', disabled: i === ed.length - 1, onclick: () => step(1)}),
-    el('button', {textContent: 'Voltar ao padrão', disabled: !b.knobs.length, onclick: () => { b.knobs = []; delete b.sync; commit() }}), el('button', {textContent: 'Remover', className: 'danger', onclick: () => { const b = ed[i]; ed.splice(i, 1); view = null; commit(); say(`${title(b)} saiu da corrente. Ctrl+Z traz de volta.`) }})));
+  out.push(el('div', {className: 'acts'}, el('button', {className: b.off ? 'pri' : '', textContent: b.off ? tl('Ligar') : tl('Desligar'), title: tl('Barra de espaço'), onclick: () => toggle(i)}), el('button', {textContent: tl('Trocar…'), onclick: () => shop(i)}),
+    el('button', {textContent: tl('← Antes'), title: tl('Alt + seta'), disabled: !i, onclick: () => step(-1)}), el('button', {textContent: tl('Depois →'), title: tl('Alt + seta'), disabled: i === ed.length - 1, onclick: () => step(1)}),
+    el('button', {textContent: tl('Voltar ao padrão'), disabled: !b.knobs.length, onclick: () => { b.knobs = []; delete b.sync; commit() }}), el('button', {textContent: tl('Remover'), className: 'danger', onclick: () => { const b = ed[i]; ed.splice(i, 1); view = null; commit(); say(tl`${title(b)} saiu da corrente. Ctrl+Z traz de volta.`) }})));
   if (b.category === 'NAM') {
-    const c = m.nam; if (!c) out.push(el('p', {className: 'warn', textContent: 'Slot sem NAM conhecido. Leia a pedaleira na tela NAM.'}));
+    const c = m.nam; if (!c) out.push(el('p', {className: 'warn', textContent: tl('Slot sem NAM conhecido. Leia a pedaleira na tela NAM.')}));
     else {
-      if (c.calibrated) out.push(el('p', {className: 'okk', textContent: `Captura calibrada (${br(c.input_dbu)} dBu): Input sugerido ${br(c.input)} dB.`}));
-      for (const w of c.warn) out.push(el('p', {className: 'warn', textContent: w}));
-      if (c.output != null) { const p = m.params.find(p => p.i === 1), now = p ? val(b, p) : 0; out.push(Math.abs(now - c.output) < .15 ? el('p', {className: 'okk', textContent: `Output nivelado com os outros NAM (${c.output_src === 'medido' ? 'medido na sua pedaleira' : 'pelo arquivo'}).`}) : el('button', {textContent: `Nivelar com os outros NAM: Output ${br(c.output)} dB`, onclick: () => { applyCard(b, c); commit() }})) }
-      out.push(el('p', {className: 'hint', textContent: c.full_rig === true ? 'Já tem caixa: não precisa de CAB nem IR.' : c.full_rig === false ? 'Só o amp: use uma caixa ou IR depois.' : 'Não sei se já tem caixa. Se soar abafado com CAB, desligue o CAB.'}));
-      if (!ed.slice(0, i).some(x => !x.off)) out.push(el('div', {}, el('h3', {textContent: 'Chega no modelo'}), el('div', {className: 'bar'}, el('i', {id: 'nin'})), el('p', {className: 'hint', id: 'nintx', textContent: 'Toque para ver o nível.'})));
+      if (c.calibrated) out.push(el('p', {className: 'okk', textContent: tl`Captura calibrada (${br(c.input_dbu)} dBu): Input sugerido ${br(c.input)} dB.`}));
+      for (const w of c.warn) out.push(el('p', {className: 'warn', textContent: ts(w)}));
+      if (c.output != null) { const p = m.params.find(p => p.i === 1), now = p ? val(b, p) : 0; out.push(Math.abs(now - c.output) < .15 ? el('p', {className: 'okk', textContent: tl`Output nivelado com os outros NAM (${c.output_src === 'medido' ? tl('medido na sua pedaleira') : tl('pelo arquivo')}).`}) : el('button', {textContent: tl`Nivelar com os outros NAM: Output ${br(c.output)} dB`, onclick: () => { applyCard(b, c); commit() }})) }
+      out.push(el('p', {className: 'hint', textContent: c.full_rig === true ? tl('Já tem caixa: não precisa de CAB nem IR.') : c.full_rig === false ? tl('Só o amp: use uma caixa ou IR depois.') : tl('Não sei se já tem caixa. Se soar abafado com CAB, desligue o CAB.')}));
+      if (!ed.slice(0, i).some(x => !x.off)) out.push(el('div', {}, el('h3', {textContent: tl('Chega no modelo')}), el('div', {className: 'bar'}, el('i', {id: 'nin'})), el('p', {className: 'hint', id: 'nintx', textContent: tl('Toque para ver o nível.')})));
     }
   }
   for (const p of times(b)) {
     const ms = val(b, p), sy = synced(b, p), n = sy ? null : nearest(ms), tag = sy ? null : b.sync?.[p.i];
-    out.push(el('div', {}, el('h3', {textContent: sy ? `${p.name === 'Time' ? 'Eco' : p.name}: no andamento da pedaleira (Sync)` : `${p.name === 'Time' ? 'Eco' : p.name}: ${br(ms, 0)} ms` + (tag ? ` = ${noteName(tag)}` : n ? ` ≈ ${noteName(n.n)} (${n.off > 0 ? '+' : ''}${br(n.off)}%)` : '')}),
-      bpm ? el('div', {className: 'notes'}, ...Object.keys(NOTE).map(k => { const x = el('button', {textContent: k, title: `${noteName(k)}: ${br(noteMs(k), 0)} ms`, onclick: () => setNote(i, p, k)}); x.setAttribute('aria-pressed', tag === k); return x })) : el('button', {textContent: 'Definir o BPM para usar notas…', onclick: e => tempo(e.currentTarget)})));
+    out.push(el('div', {}, el('h3', {textContent: sy ? tl`${p.name === 'Time' ? tl('Eco') : p.name}: no andamento da pedaleira (Sync)` : `${p.name === 'Time' ? tl('Eco') : p.name}: ${br(ms, 0)} ms` + (tag ? ` = ${noteName(tag)}` : n ? ` ≈ ${noteName(n.n)} (${n.off > 0 ? '+' : ''}${br(n.off)}%)` : '')}),
+      bpm ? el('div', {className: 'notes'}, ...Object.keys(NOTE).map(k => { const x = el('button', {textContent: k, title: `${noteName(k)}: ${br(noteMs(k), 0)} ms`, onclick: () => setNote(i, p, k)}); x.setAttribute('aria-pressed', tag === k); return x })) : el('button', {textContent: tl('Definir o BPM para usar notas…'), onclick: e => tempo(e.currentTarget)})));
   }
   out.push(...sceneInfo(b));
-  if (b.why) out.push(el('div', {}, el('h3', {textContent: 'Por que está aqui'}), el('p', {className: 'hint', textContent: b.why + (b.confidence != null ? ` (confiança ${br(b.confidence, 2)})` : '')})));
+  if (b.why) out.push(el('div', {}, el('h3', {textContent: tl('Por que está aqui')}), el('p', {className: 'hint', textContent: ts(b.why) + (b.confidence != null ? tl` (confiança ${br(b.confidence, 2)})` : '')})));
   $('rinfo').replaceChildren(...out);
 }
 /* patch da pedaleira: a Sala mostra a cena 1; diz o que as outras cenas tem de diferente neste bloco.
    Cena com ajuste proprio fica como esta ao salvar; as outras acompanham a cena 1 (planos antigos nao dizem quais: compara os valores) */
-const ownOf = (v, own) => own || v.flatMap((x, i) => x !== v[0] ? [i + 1] : []), inWords = a => a.length < 2 ? `${a}` : a.slice(0, -1).join(', ') + ' e ' + a.at(-1), sceneN = a => (a.length > 1 ? 'nas cenas ' : 'na cena ') + inWords(a);
+const ownOf = (v, own) => own || v.flatMap((x, i) => x !== v[0] ? [i + 1] : []), inWords = a => a.length < 2 ? `${a}` : a.slice(0, -1).join(', ') + tl(' e ') + a.at(-1), sceneN = a => (a.length > 1 ? tl('nas cenas ') : tl('na cena ')) + inWords(a);
 function sceneInfo(b) {
   const s = planOf()?.source, a = s?.blocks.find(a => a.slot === b.slot && a.category === b.category && a.model === b.model); if (!a) return [];
   const on = s.powers.map(r => r[a.slot]), ps = modelOf(b).params, ks = Object.entries(a.scenes || {}).map(([i, v]) => [ps.find(p => p.i === +i), v]).filter(x => x[0]), out = [];
-  const onOwn = ownOf(on, a.own_on), knob = (a.exp || []).map(i => ps.find(p => p.i === i)?.name).filter(Boolean), ride = knob.length ? [el('div', {}, el('h3', {textContent: 'Pedal de expressão'}), el('p', {className: 'hint', textContent: `${knob.join(', ')} está no pedal de expressão. Aqui aparece o valor salvo no patch; quem manda no som é a posição do pedal.`}))] : [];
+  const onOwn = ownOf(on, a.own_on), knob = (a.exp || []).map(i => ps.find(p => p.i === i)?.name).filter(Boolean), ride = knob.length ? [el('div', {}, el('h3', {textContent: tl('Pedal de expressão')}), el('p', {className: 'hint', textContent: tl`${knob.join(', ')} está no pedal de expressão. Aqui aparece o valor salvo no patch; quem manda no som é a posição do pedal.`}))] : [];
   if (!ks.length && new Set(on).size === 1) return ride;
-  if (new Set(on).size > 1) out.push(el('p', {className: 'hint'}, 'Ligado nas cenas: ', el('b', {textContent: on.flatMap((v, i) => v ? [i + 1] : []).join(', ') || 'nenhuma'}), onOwn.length ? `. Ligar ou desligar aqui não mexe ${sceneN(onOwn)}, que ${onOwn.length > 1 ? 'têm' : 'tem'} ajuste próprio.` : '.'));
+  if (new Set(on).size > 1) out.push(el('p', {className: 'hint'}, tl('Ligado nas cenas: '), el('b', {textContent: on.flatMap((v, i) => v ? [i + 1] : []).join(', ') || tl('nenhuma')}), onOwn.length ? tl`. Ligar ou desligar aqui não mexe ${sceneN(onOwn)}, que ${onOwn.length > 1 ? tl('têm') : tl('tem')} ajuste próprio.` : '.'));
   if (ks.length) out.push(el('table', {className: 'scenes'}, el('tr', {}, el('th'), ...[1, 2, 3, 4, 5].map(n => el('th', {textContent: n}))), ...ks.slice(0, 8).map(([p, v]) => el('tr', {}, el('td', {textContent: p.name}), ...v.map(x => el('td', {className: x !== v[0] ? 'dif' : '', textContent: isSwitch(p) ? fmt({...b, knobs: []}, p, x) : br(x)}))))),
-    el('p', {className: 'hint', textContent: 'Girar um destes knobs muda a cena 1 e as que têm o mesmo valor dela. As destacadas têm valor próprio e ficam como estão.'}));
-  return [...ride, el('div', {}, el('h3', {textContent: 'Muda por cena'}), ...out)];
+    el('p', {className: 'hint', textContent: tl('Girar um destes knobs muda a cena 1 e as que têm o mesmo valor dela. As destacadas têm valor próprio e ficam como estão.')}));
+  return [...ride, el('div', {}, el('h3', {textContent: tl('Muda por cena')}), ...out)];
 }
 function applyCard(b, c) { const put = (i, name, v) => { const k = b.knobs.find(k => k.index === i); if (k) k.value = v; else b.knobs.push({index: i, name, value: v}) }; if (c.calibrated) put(0, 'Input', c.input); if (c.output != null) put(1, 'Output', c.output) }
 
 /* ---------- escolher equipamento ---------- */
 function shop(i, at, start) {
-  if (!CAT) return; if (i == null && ed.length >= 12) return say('A Ampero tem 12 blocos por patch.', 1);
+  if (!CAT) return; if (i == null && ed.length >= 12) return say(tl('A Ampero tem 12 blocos por patch.'), 1);
   const cur = i != null ? ed[i] : null; let c = cur?.category || start || 'DRV';
-  const q = el('input', {type: 'text', className: 'grow', placeholder: 'Buscar por nome ou equipamento real (Tube Screamer, AC30…)'}), cats = el('div', {className: 'cats'}), gr = el('div', {className: 'gr'});
+  const q = el('input', {type: 'text', className: 'grow', placeholder: tl('Buscar por nome ou equipamento real (Tube Screamer, AC30…)')}), cats = el('div', {className: 'cats'}), gr = el('div', {className: 'gr'});
   const take = (c, m) => {
     d.close(); const b = {category: c, model: m.name, knobs: []}; if (m.nam) applyCard(b, m.nam);
     if (cur) { if (cur.category === c && cur.model === m.name) return; if (cur.off) b.off = true; b.slot = cur.slot; ed[i] = b; commit() } else if (view == null) glide(() => { ed.splice(at, 0, b); commit() }); else { ed.splice(at, 0, b); view = at; commit() }
@@ -371,15 +371,15 @@ function shop(i, at, start) {
     const f = q.value.trim().toLowerCase(); cats.replaceChildren(...Object.keys(CATN).filter(k => CAT[k]).map(k => { const b = el('button', {textContent: CATN[k], onclick: () => { c = k; q.value = ''; fill() }}); b.setAttribute('aria-pressed', !f && k === c); return b }));
     const list = f ? Object.keys(CAT).flatMap(k => CAT[k].models.filter(m => (m.label + ' ' + m.based_on).toLowerCase().includes(f)).map(m => [k, m])) : CAT[c].models.filter(m => c !== 'NAM' || m.nam || !CAT.NAM.models.some(x => x.nam)).map(m => [c, m]);
     gr.replaceChildren(...list.slice(0, 150).map(([k, m]) => el('button', {className: cur && cur.category === k && cur.model === m.name ? 'on' : '', title: (m.based_on || '').trim(), onclick: () => take(k, m)}, svg(k, m, 46), el('b', {textContent: k === 'NAM' ? m.label.replace(/^NAM Slot (\d+): /, '$1 · ') : m.label}), el('small', {textContent: [f ? CATN[k] : '', k === 'NAM' ? '' : short(m.based_on)].filter(Boolean).join(' · ')}),
-      ...(m.nam ? [el('small', {className: m.nam.calibrated ? 'cal' : '', textContent: (m.nam.calibrated ? 'calibrado' : 'sem calibração') + (m.nam.full_rig ? ' · com caixa' : '')})] : []))));
-    if (!list.length) gr.textContent = 'Nada com esse nome.'; gr.scrollTop = 0;
+      ...(m.nam ? [el('small', {className: m.nam.calibrated ? 'cal' : '', textContent: (m.nam.calibrated ? tl('calibrado') : tl('sem calibração')) + (m.nam.full_rig ? tl(' · com caixa') : '')})] : []))));
+    if (!list.length) gr.textContent = tl('Nada com esse nome.'); gr.scrollTop = 0;
   };
-  const d = dialog(cur ? `Trocar ${title(cur)}` : 'Adicionar', 'shop', cats, gr); d.head.insertBefore(q, d.head.lastChild); q.setAttribute('aria-label', 'Buscar equipamento'); q.oninput = fill; fill(); q.focus();
+  const d = dialog(cur ? tl`Trocar ${title(cur)}` : tl('Adicionar'), 'shop', cats, gr); d.head.insertBefore(q, d.head.lastChild); q.setAttribute('aria-label', tl('Buscar equipamento')); q.oninput = fill; fill(); q.focus();
 }
 
 /* ---------- ajuste fino: voce diz o que falta, a pedaleira mede cada knob, o resultado vira a outra versao ---------- */
-const WANT = [['grave', 'Grave', 'menos peso', 'mais peso'], ['corpo', 'Corpo', 'menos embolado', 'mais encorpado'], ['medio', 'Médio', 'mais cavado', 'aparece na banda'],
-  ['presenca', 'Ataque', 'menos áspero', 'corta mais'], ['brilho', 'Brilho', 'mais escuro', 'mais aberto'], ['saturacao', 'Drive', 'mais limpo', 'mais saturado']];
+const WANT = [['grave', tl('Grave'), tl('menos peso'), tl('mais peso')], ['corpo', tl('Corpo'), tl('menos embolado'), tl('mais encorpado')], ['medio', tl('Médio'), tl('mais cavado'), tl('aparece na banda')],
+  ['presenca', tl('Ataque'), tl('menos áspero'), tl('corta mais')], ['brilho', tl('Brilho'), tl('mais escuro'), tl('mais aberto')], ['saturacao', 'Drive', tl('mais limpo'), tl('mais saturado')]];
 const want = {}; let tuned = null, tuneTake = null;
 function tunePanel(open = !$('rtune').hidden) {
   const box = $('rtune'), busy = !!S.job; open = !!(open && ed?.length); if (open) only('rtune'); slide(box, open); if (!open) return;
@@ -391,15 +391,15 @@ function tunePanel(open = !$('rtune').hidden) {
     const bt = (d, t) => { const b = el('button', {textContent: t, disabled: busy || v === 3 * d, onclick: set(d)}); b.dataset.k = k + d; b.classList.toggle('sel', v * d > 0); return b };
     return el('div', {className: 'want'}, el('span', {textContent: name}), bt(-1, less), el('b', {textContent: v > 0 ? '+' + v : v || '·'}), bt(1, more));
   });
-  const sel = el('select', {disabled: busy, onchange: e => { tuneTake = e.target.value; tunePanel(true) }}, ...lib.takes.map(t => el('option', {value: t, textContent: 'sua guitarra: ' + nice(t)})), el('option', {value: '', textContent: 'sinal de teste (sem take)'}));
-  sel.value = tuneTake; sel.setAttribute('aria-label', 'Som usado para medir');
+  const sel = el('select', {disabled: busy, onchange: e => { tuneTake = e.target.value; tunePanel(true) }}, ...lib.takes.map(t => el('option', {value: t, textContent: tl('sua guitarra: ') + nice(t)})), el('option', {value: '', textContent: tl('sinal de teste (sem take)')}));
+  sel.value = tuneTake; sel.setAttribute('aria-label', tl('Som usado para medir'));
   const run = (ref, take = tuneTake) => { tuned = null; post('tone/tune', {tone: edTone, blocks: ed, ...(bpm ? {bpm} : {}), goals: ref ? {} : want, ref, take, version: ab.cur}).catch(e => say(e.message, 1)) };
-  const out = [el('div', {className: 'row'}, el('h2', {textContent: 'Ajuste fino'}), el('span', {style: 'flex:1'}), el('button', {textContent: 'Fechar', onclick: () => tunePanel(false)})),
-    el('p', {className: 'hint', textContent: `Diga o que falta no som. O ToneCraft mede cada knob na pedaleira, ajusta e deixa o resultado na versão ${ab.cur === 'A' ? 'B' : 'A'}, para você comparar.`}),
-    ...rows, el('div', {}, el('h3', {textContent: 'Medir com'}), sel),
-    el('button', {className: 'pri', textContent: 'Medir e ajustar', disabled: busy || !asked, onclick: () => run(false)}),
-    ...(planOf()?.analysis ? [el('button', {textContent: 'Chegar mais perto da gravação', disabled: busy || !pstat.on, title: pstat.on ? 'Você toca um pouco, e o ToneCraft compara com a guitarra da música' : 'Ligue a pedaleira', onclick: () => playBox('Depois o ToneCraft mede os knobs por uns 2 minutos, com a guitarra muda.', take => run(true, take))})] : []),
-    el('p', {className: 'hint', id: 'tuneprog', textContent: busy ? '' : 'Leva uns 2 minutos, e a guitarra fica muda enquanto isso. Nada é salvo na pedaleira.'})];
+  const out = [el('div', {className: 'row'}, el('h2', {textContent: tl('Ajuste fino')}), el('span', {style: 'flex:1'}), el('button', {textContent: tl('Fechar'), onclick: () => tunePanel(false)})),
+    el('p', {className: 'hint', textContent: tl`Diga o que falta no som. O ToneCraft mede cada knob na pedaleira, ajusta e deixa o resultado na versão ${ab.cur === 'A' ? 'B' : 'A'}, para você comparar.`}),
+    ...rows, el('div', {}, el('h3', {textContent: tl('Medir com')}), sel),
+    el('button', {className: 'pri', textContent: tl('Medir e ajustar'), disabled: busy || !asked, onclick: () => run(false)}),
+    ...(planOf()?.analysis ? [el('button', {textContent: tl('Chegar mais perto da gravação'), disabled: busy || !pstat.on, title: pstat.on ? tl('Você toca um pouco, e o ToneCraft compara com a guitarra da música') : tl('Ligue a pedaleira'), onclick: () => playBox(tl('Depois o ToneCraft mede os knobs por uns 2 minutos, com a guitarra muda.'), take => run(true, take))})] : []),
+    el('p', {className: 'hint', id: 'tuneprog', textContent: busy ? '' : tl('Leva uns 2 minutos, e a guitarra fica muda enquanto isso. Nada é salvo na pedaleira.')})];
   if (tuned && !busy) out.splice(1, 0, tuneResult(tuned));
   box.replaceChildren(...out); progress();
 }
@@ -407,13 +407,14 @@ function tunePanel(open = !$('rtune').hidden) {
 function songPanel(open) {
   const box = $('rsong'), t = toneBy(edTone), a = t?.plan.analysis; open = !!(open && a); if (open) only('rsong'); slide(box, open); if (!open) { $('refau').pause(); return }
   const g = t.plan.guitar, src = '/media/guitar/' + encodeURIComponent(edTone), p = (c, t) => el('p', {className: c, textContent: t}); if ($('refau').dataset.t !== edTone) { $('refau').dataset.t = edTone; $('refau').src = src }
-  $('plan').replaceChildren(p('hint', 'Acima, a guitarra separada da música: toque e compare de ouvido.'),
-    p('', `Ganho ${({clean: 'limpo', crunch: 'crunch', drive: 'drive'})[a.gain] || a.gain} (confiança ${a.gain_confidence}), ${a.delay_ms ? `eco de ${br(a.delay_ms, 0)} ms` : 'sem eco detectado'}${a.reverb?.rt60 ? `, reverb de ~${br(a.reverb.rt60)} s` : ''}${a.bpm ? `, ${br(a.bpm)} BPM` : ''}.`),
-    ...(g ? [el('h3', {textContent: `Na sua ${g.guitar}: ${g.voicing}`}), ...g.notes.map(n => p('hint', n))] : []), ...(t.plan.avisos || []).filter(w => !w.startsWith('gate:')).map(w => p('warn', w)),
-    p('hint', 'A análise não mede modulação (chorus, phaser, flanger), wah, o microfone exato nem o captador. Se você ouvir algo disso na música, ponha na Sala.'));
-  $('nocabs').textContent = !lib.cabs ? 'Antes da primeira vez é preciso medir as caixas e os IRs da pedaleira.' : lib.cabs_old ? `Os IRs da pedaleira mudaram desde a medição de ${lib.cabs_at}: meça de novo antes de procurar.` : `Caixas e IRs já medidos${lib.cabs_at ? ' em ' + lib.cabs_at : ''}: vale para todas as músicas. Só meça de novo se trocar algum IR na pedaleira.`;
-  if (!$('cabs').dataset.arm) $('cabs').textContent = lib.cabs && !lib.cabs_old ? 'Medir de novo (~4 min)' : 'Medir caixas e IRs (~4 min)'; mres(t.plan.match);
+  $('plan').replaceChildren(p('hint', tl('Acima, a guitarra separada da música: toque e compare de ouvido.')),
+    p('', tl`Ganho ${({clean: tl('limpo'), crunch: 'crunch', drive: 'drive'})[a.gain] || a.gain} (confiança ${ts(a.gain_confidence)}), ${a.delay_ms ? tl`eco de ${br(a.delay_ms, 0)} ms` : tl('sem eco detectado')}${a.reverb?.rt60 ? tl`, reverb de ~${br(a.reverb.rt60)} s` : ''}${a.bpm ? `, ${br(a.bpm)} BPM` : ''}.`),
+    ...(g ? [el('h3', {textContent: tl`Na sua ${g.guitar}: ${ts(g.voicing)}`}), ...g.notes.map(n => p('hint', ts(n)))] : []), ...(t.plan.avisos || []).filter(w => !w.startsWith('gate:')).map(w => p('warn', ts(w))),
+    p('hint', tl('A análise não mede modulação (chorus, phaser, flanger), wah, o microfone exato nem o captador. Se você ouvir algo disso na música, ponha na Sala.')));
+  $('nocabs').textContent = !lib.cabs ? tl('Antes da primeira vez é preciso medir as caixas e os IRs da pedaleira.') : lib.cabs_old ? tl`Os IRs da pedaleira mudaram desde a medição de ${cabsDay()}: meça de novo antes de procurar.` : tl`Caixas e IRs já medidos${lib.cabs_at ? tl` em ${cabsDay()}` : ''}: vale para todas as músicas. Só meça de novo se trocar algum IR na pedaleira.`;
+  if (!$('cabs').dataset.arm) $('cabs').textContent = lib.cabs && !lib.cabs_old ? tl('Medir de novo (~4 min)') : tl('Medir caixas e IRs (~4 min)'); mres(t.plan.match);
 }
+const cabsDay = () => { const m = /^(\d+)\/(\d+)\/(\d+)$/.exec(lib.cabs_at || ''); return m ? langDay(+m[1], +m[2], m[3]) : lib.cabs_at };      // o servidor manda dd/mm/aaaa
 const closeDrawers = () => only();
 /* ---------- dar acabamento: o que a gravacao nao mostra e um patch pronto costuma ter ---------- */
 let fin = null, finN = 0, finT = 0; const finSoon = () => { clearTimeout(finT); finT = setTimeout(() => $('rfin').hidden || finPanel(true), 250) };
@@ -424,60 +425,60 @@ async function finPanel(open = !$('rfin').hidden) {
 }
 function finDraw() {
   const x = finTo(), busy = !!S.job, p = (c, t) => el('p', {className: c, textContent: t}), items = fin?.tone === edTone ? fin.items : null, rec = (items || []).filter(i => i.group === 'rec' && !i.need), keep = $('rfin').scrollTop;
-  const cal = () => ask('Calibrar o noise gate', ['O ToneCraft toca uma nota que vai sumindo e anota em que ponto o gate fecha. Leva uns 2 minutos e só precisa ser feito uma vez.', 'A guitarra fica muda enquanto isso: não toque e não pise na pedaleira. Nenhum patch é mudado.'], 'Calibrar agora').then(ok => ok && go('tone/gatecal'));
-  const hear = () => playBox('Serve para saber onde termina o ruído da sua guitarra e onde começa o som.', () => finPanel(true));
+  const cal = () => ask(tl('Calibrar o noise gate'), [tl('O ToneCraft toca uma nota que vai sumindo e anota em que ponto o gate fecha. Leva uns 2 minutos e só precisa ser feito uma vez.'), tl('A guitarra fica muda enquanto isso: não toque e não pise na pedaleira. Nenhum patch é mudado.')], tl('Calibrar agora')).then(ok => ok && go('tone/gatecal'));
+  const hear = () => playBox(tl('Serve para saber onde termina o ruído da sua guitarra e onde começa o som.'), () => finPanel(true));
   const card = i => {
-    const b = (t, f, off) => el('button', {textContent: t, disabled: busy || !!off, onclick: f}), act = i.need === 'cal' ? b('Calibrar agora (~2 min)', cal, !pstat.on) : i.need === 'take' ? b('Tocar agora', hear, !pstat.on) : b('Adicionar', () => finAdd([i.key]), i.need); act.setAttribute('aria-label', `${act.textContent}: ${i.title}`);
-    return el('div', {className: 'fin'}, el('b', {textContent: i.title}), p('', i.what), p('hint', i.why), ...(i.stop ? [p('warn', i.stop)] : []),
-      ...(i.key === 'gate' && fin.noise && i.need !== 'cal' ? [el('p', {className: 'hint'}, `Ruído medido ${fin.noise.take === 'toque' ? 'no que você tocou' : 'no ' + nice(fin.noise.take)}. `, el('button', {className: 'lnk', textContent: 'Medir de novo', disabled: busy || !pstat.on, onclick: hear}))] : []),
-      el('div', {className: 'row'}, act, el('small', {className: 'mut', textContent: `${i.place} · ${i.dsp ? `DSP +${Math.round(i.dsp * 100)}%` : 'não gasta DSP'}`})));
+    const b = (t, f, off) => el('button', {textContent: t, disabled: busy || !!off, onclick: f}), act = i.need === 'cal' ? b(tl('Calibrar agora (~2 min)'), cal, !pstat.on) : i.need === 'take' ? b(tl('Tocar agora'), hear, !pstat.on) : b(tl('Adicionar'), () => finAdd([i.key]), i.need); act.setAttribute('aria-label', `${act.textContent}: ${ts(i.title)}`);
+    return el('div', {className: 'fin'}, el('b', {textContent: ts(i.title)}), p('', ts(i.what)), p('hint', ts(i.why)), ...(i.stop ? [p('warn', ts(i.stop))] : []),
+      ...(i.key === 'gate' && fin.noise && i.need !== 'cal' ? [el('p', {className: 'hint'}, tl`Ruído medido ${fin.noise.take === 'toque' ? tl('no que você tocou') : tl`no ${nice(fin.noise.take)}`}. `, el('button', {className: 'lnk', textContent: tl('Medir de novo'), disabled: busy || !pstat.on, onclick: hear}))] : []),
+      el('div', {className: 'row'}, act, el('small', {className: 'mut', textContent: `${ts(i.place)} · ${i.dsp ? `DSP +${Math.round(i.dsp * 100)}%` : tl('não gasta DSP')}`})));
   };
   const part = (g, name, ...more) => { const l = (items || []).filter(i => i.group === g); return l.length ? [el('h3', {textContent: name}), ...more, ...l.map(card)] : [] };
-  $('rfin').replaceChildren(el('div', {className: 'row'}, el('h2', {textContent: 'Dar acabamento'}), el('span', {style: 'flex:1'}), el('button', {textContent: 'Fechar', onclick: () => finPanel(false)})),
-    p('hint', ab.fin ? `O acabamento está na versão ${x}, e o que você adicionar entra nela. A ${alt(x)} não muda, para comparar.` : `O clone traz o que dá para medir na música. Isto completa o som. O que você adicionar entra na versão ${x}; a ${alt(x)} fica como está, para comparar.`),
-    ...(pstat.on ? [] : [p('warn', 'A pedaleira está desligada. Dá para adicionar assim mesmo, mas para ouvir, calibrar ou gravar ela precisa estar ligada.')]), ...(busy ? [p('hint', S.job + '…')] : []),
-    ...(!items ? [p('hint', 'Vendo o que falta neste timbre…')] : !items.length ? [p('okk', 'Não falta nada: este timbre já tem tudo o que eu sugeriria.')] : []),
-    ...part('rec', 'Recomendados', ...(rec.length > 1 ? [el('button', {className: 'pri', textContent: 'Adicionar os recomendados', disabled: busy, onclick: () => finAdd((items || []).filter(i => i.group === 'rec').map(i => i.key))})] : [])), ...part('opt', 'Opcionais')); $('rfin').scrollTop = keep;
+  $('rfin').replaceChildren(el('div', {className: 'row'}, el('h2', {textContent: tl('Dar acabamento')}), el('span', {style: 'flex:1'}), el('button', {textContent: tl('Fechar'), onclick: () => finPanel(false)})),
+    p('hint', ab.fin ? tl`O acabamento está na versão ${x}, e o que você adicionar entra nela. A ${alt(x)} não muda, para comparar.` : tl`O clone traz o que dá para medir na música. Isto completa o som. O que você adicionar entra na versão ${x}; a ${alt(x)} fica como está, para comparar.`),
+    ...(pstat.on ? [] : [p('warn', tl('A pedaleira está desligada. Dá para adicionar assim mesmo, mas para ouvir, calibrar ou gravar ela precisa estar ligada.'))]), ...(busy ? [p('hint', ts(S.job) + '…')] : []),
+    ...(!items ? [p('hint', tl('Vendo o que falta neste timbre…'))] : !items.length ? [p('okk', tl('Não falta nada: este timbre já tem tudo o que eu sugeriria.'))] : []),
+    ...part('rec', tl('Recomendados'), ...(rec.length > 1 ? [el('button', {className: 'pri', textContent: tl('Adicionar os recomendados'), disabled: busy, onclick: () => finAdd((items || []).filter(i => i.group === 'rec').map(i => i.key))})] : [])), ...part('opt', tl('Opcionais'))); $('rfin').scrollTop = keep;
 }
 async function finAdd(keys) {
   const x = finTo(), from = finFrom(), t = edTone;
-  if (!ab.fin && ab[x] && sig(ab[x]) !== sig(ed) && !await ask(`Trocar a versão ${x}?`, [`A versão ${x} tem um som diferente deste. O acabamento é feito em cima da ${ab.cur} e entra no lugar dela.`, `Se mudar de ideia, Ctrl+Z na versão ${x} traz de volta o que estava lá.`], `Trocar a ${x}`)) return;
+  if (!ab.fin && ab[x] && sig(ab[x]) !== sig(ed) && !await ask(tl`Trocar a versão ${x}?`, [tl`A versão ${x} tem um som diferente deste. O acabamento é feito em cima da ${ab.cur} e entra no lugar dela.`, tl`Se mudar de ideia, Ctrl+Z na versão ${x} traz de volta o que estava lá.`], tl`Trocar a ${x}`)) return;
   try {
-    const r = await post('tone/finish', {tone: t, blocks: from, add: keys}); if (t !== edTone) return; const names = fin.items.filter(i => r.done.includes(i.key)).map(i => i.title), left = r.left.map(([n, why]) => `${n} ficou de fora: ${why}`).join(' ');
-    if (r.done.length) { into(x, r.blocks); ab.fin = x; store() } fin = {...fin, ...r, tone: t}; finDraw(); say((names.length ? `Na versão ${x}: ${names.join(', ')}. Compare com a ${alt(x)}. ` : '') + left, !names.length);
+    const r = await post('tone/finish', {tone: t, blocks: from, add: keys}); if (t !== edTone) return; const names = fin.items.filter(i => r.done.includes(i.key)).map(i => ts(i.title)), left = r.left.map(([n, why]) => tl`${ts(n)} ficou de fora: ${ts(why)}`).join(' ');
+    if (r.done.length) { into(x, r.blocks); ab.fin = x; store() } fin = {...fin, ...r, tone: t}; finDraw(); say((names.length ? tl`Na versão ${x}: ${names.join(', ')}. Compare com a ${alt(x)}. ` : '') + left, !names.length);
   } catch (e) { say(e.message, 1) }
 }
 
 /* ---------- gravar voce tocando, na hora em que a medida precisa ---------- */
 const PLAYJOB = 'Gravando você tocando'; let playing = null;
 function playBox(after, then) {
-  const t = toneBy(edTone), go1 = el('button', {className: 'pri big', textContent: 'Gravar agora'}), txt = el('b', {textContent: ' '}), lvl = el('i'), bar1 = el('i'), err = el('p', {className: 'bad', hidden: true});
-  const now = el('div', {className: 'pnow', hidden: true}, txt, el('div', {className: 'bar time'}, bar1), el('small', {className: 'mut', textContent: 'Som da sua guitarra'}), el('div', {className: 'bar'}, lvl));
-  const when = s => new Date(s * 1000).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}).replace(',', ''), opts = [...(t.played ? [['toque', `o que toquei para este timbre (${when(t.played)})`]] : []), ...lib.takes.map(x => [x, nice(x)])];
-  const sel = el('select', {}, ...opts.map(([v, n]) => el('option', {value: v, textContent: n}))), use = el('button', {textContent: 'Usar esta'}), old = el('div', {hidden: !opts.length}, el('h3', {textContent: 'Ou use uma gravação que você já fez'}), el('div', {className: 'row'}, sel, use)); sel.setAttribute('aria-label', 'Gravação já feita');
+  const t = toneBy(edTone), go1 = el('button', {className: 'pri big', textContent: tl('Gravar agora')}), txt = el('b', {textContent: ' '}), lvl = el('i'), bar1 = el('i'), err = el('p', {className: 'bad', hidden: true});
+  const now = el('div', {className: 'pnow', hidden: true}, txt, el('div', {className: 'bar time'}, bar1), el('small', {className: 'mut', textContent: tl('Som da sua guitarra')}), el('div', {className: 'bar'}, lvl));
+  const when = s => new Date(s * 1000).toLocaleString(LOCALE, {day: '2-digit', month: EN_ON ? 'short' : '2-digit', hour: '2-digit', minute: '2-digit', hour12: false}).replace(',', ''), opts = [...(t.played ? [['toque', tl`o que toquei para este timbre (${when(t.played)})`]] : []), ...lib.takes.map(x => [x, nice(x)])];
+  const sel = el('select', {}, ...opts.map(([v, n]) => el('option', {value: v, textContent: n}))), use = el('button', {textContent: tl('Usar esta')}), old = el('div', {hidden: !opts.length}, el('h3', {textContent: tl('Ou use uma gravação que você já fez')}), el('div', {className: 'row'}, sel, use)); sel.setAttribute('aria-label', tl('Gravação já feita'));
   const au = el('audio', {controls: true, preload: 'none', src: '/media/guitar/' + encodeURIComponent(edTone)});
-  const d = dialog('Agora é com você', 'play', el('div', {className: 'in'}, el('p', {textContent: 'Toque algo parecido com a música, com a mesma guitarra e a mesma posição da chave. São 3 segundos com as mãos paradas e 12 tocando.'}),
-    el('div', {}, el('h3', {textContent: 'A guitarra da música'}), au), now, err, el('div', {className: 'row end'}, el('p', {className: 'hint', textContent: after + ' Grava só o som da guitarra, sem a câmera.'}), go1), old));
+  const d = dialog(tl('Agora é com você'), 'play', el('div', {className: 'in'}, el('p', {textContent: tl('Toque algo parecido com a música, com a mesma guitarra e a mesma posição da chave. São 3 segundos com as mãos paradas e 12 tocando.')}),
+    el('div', {}, el('h3', {textContent: tl('A guitarra da música')}), au), now, err, el('div', {className: 'row end'}, el('p', {className: 'hint', textContent: after + tl(' Grava só o som da guitarra, sem a câmera.')}), go1), old));
   playing = {d, now, txt, lvl, bar1, err, go1, use, then, tone: edTone, on: false}; const me = playing;
   d.onclose = () => { au.pause(); if (playing !== me) return; playing = null; if (me.on) post('job/cancel').catch(() => {}) };
   const done = take => { playing = null; d.close(); then(take) }; me.done = done;
   go1.onclick = async () => { err.hidden = true; go1.disabled = use.disabled = true; try { me.on = true; await post('tone/play', {tone: me.tone}); now.hidden = false } catch (e) { playFail(e.message) } };
   use.onclick = () => done(sel.value); go1.focus();
 }
-function playFail(m) { if (!playing) return false; const p = playing; p.on = false; p.now.hidden = true; p.go1.disabled = p.use.disabled = false; p.go1.textContent = 'Gravar de novo'; m = m.replace(/^erro: /, ''); p.err.textContent = m[0].toUpperCase() + m.slice(1) + '.'; p.err.hidden = false; say(''); return true }
+function playFail(m) { if (!playing) return false; const p = playing; p.on = false; p.now.hidden = true; p.go1.disabled = p.use.disabled = false; p.go1.textContent = tl('Gravar de novo'); m = ts(m).replace(/^erro: /, ''); p.err.textContent = m[0].toUpperCase() + m.slice(1) + '.'; p.err.hidden = false; say(''); return true }
 function playTick(l) {
   if (!playing?.on || S.job !== PLAYJOB) return; const k = +(/^(\d+)%/.exec(S.progress || '')?.[1] ?? 0), still = k < 20, s = Math.ceil(15 * (still ? 20 - k : 100 - k) / 100);
-  playing.txt.textContent = !S.progress ? 'Preparando…' : still ? `Mãos paradas, sem tocar: ${s} s` : `Agora toque! Faltam ${s} s`; playing.now.classList.toggle('go', !still); playing.bar1.style.transform = `scaleX(${k / 100})`; playing.lvl.style.transform = `scaleX(${clamp(((l.dry ?? -180) + 60) / 60, 0, 1)})`;
+  playing.txt.textContent = !S.progress ? tl('Preparando…') : still ? tl`Mãos paradas, sem tocar: ${s} s` : tl`Agora toque! Faltam ${s} s`; playing.now.classList.toggle('go', !still); playing.bar1.style.transform = `scaleX(${k / 100})`; playing.lvl.style.transform = `scaleX(${clamp(((l.dry ?? -180) + 60) / 60, 0, 1)})`;
 }
-function progress() { if (S.job && $('tuneprog')) $('tuneprog').textContent = S.job + (S.progress ? ': ' + S.progress : '…') }
+function progress() { if (S.job && $('tuneprog')) $('tuneprog').textContent = ts(S.job) + (S.progress ? ': ' + ts(S.progress) : '…') }
 function tuneResult(r) {
   const label = k => WANT.find(w => w[0] === k)?.[1] || k, box = el('div', {className: 'tres'}), sign = v => (v > 0 ? '+' : '') + br(v);
-  if (!r.moves.length) { box.append(el('p', {className: 'warn', textContent: r.start < 1 && r.ref ? 'O som já está tão perto da gravação quanto a medição consegue distinguir. Nada foi mudado.' : 'Nenhum movimento melhorou o som nesta corrente. Nada foi mudado: tente outro amp, NAM ou caixa, ou ponha um EQ.'})); return box }
-  box.append(el('h3', {textContent: `Resultado na versão ${r.into}`}));
-  if (r.ref) box.append(el('p', {className: 'okk', textContent: `Distância da gravação: de ${br(r.start, 1)} para ${br(r.end, 1)} (menor é melhor).`}));
-  else for (const x of r.rows.filter(x => x.asked)) box.append(el('p', {className: x.ok ? 'okk' : 'warn', textContent: x.name === 'saturacao' ? `Drive: ${x.ok ? 'chegou no pedido' : `mudou ${br(Math.abs(x.got / x.want) * 100, 0)}% do pedido`}` : `${label(x.name)}: pediu ${sign(x.want)} dB, deu ${sign(x.got)} dB`}));
-  if (!r.reached && !r.ref) box.append(el('p', {className: 'hint', textContent: r.edge.length ? `Chegou ao limite deste ajuste em ${r.edge.join(', ')}. Para ir além, troque o equipamento ou rode de novo a partir daqui.` : ed.some(b => b.category === 'EQ' && !b.off) ? 'Os knobs desta corrente não alcançam o pedido inteiro.' : 'Um EQ na corrente daria mais alcance.'}));
-  box.append(el('h3', {textContent: 'Knobs que mudaram'}), el('ul', {}, ...r.moves.map(m => el('li', {textContent: `${title(r.blocks.find(b => b.slot === m.slot) || {category: '', model: m.block, knobs: []})}, ${m.name}: ${br(m.from, 1)} → ${br(m.to, 1)}`}))), el('p', {className: 'hint', textContent: 'Alterne A e B (teclas A e B). O ouvido decide.'}));
+  if (!r.moves.length) { box.append(el('p', {className: 'warn', textContent: r.start < 1 && r.ref ? tl('O som já está tão perto da gravação quanto a medição consegue distinguir. Nada foi mudado.') : tl('Nenhum movimento melhorou o som nesta corrente. Nada foi mudado: tente outro amp, NAM ou caixa, ou ponha um EQ.')})); return box }
+  box.append(el('h3', {textContent: tl`Resultado na versão ${r.into}`}));
+  if (r.ref) box.append(el('p', {className: 'okk', textContent: tl`Distância da gravação: de ${br(r.start, 1)} para ${br(r.end, 1)} (menor é melhor).`}));
+  else for (const x of r.rows.filter(x => x.asked)) box.append(el('p', {className: x.ok ? 'okk' : 'warn', textContent: x.name === 'saturacao' ? tl`Drive: ${x.ok ? tl('chegou no pedido') : tl`mudou ${br(Math.abs(x.got / x.want) * 100, 0)}% do pedido`}` : tl`${label(x.name)}: pediu ${sign(x.want)} dB, deu ${sign(x.got)} dB`}));
+  if (!r.reached && !r.ref) box.append(el('p', {className: 'hint', textContent: r.edge.length ? tl`Chegou ao limite deste ajuste em ${r.edge.join(', ')}. Para ir além, troque o equipamento ou rode de novo a partir daqui.` : ed.some(b => b.category === 'EQ' && !b.off) ? tl('Os knobs desta corrente não alcançam o pedido inteiro.') : tl('Um EQ na corrente daria mais alcance.')}));
+  box.append(el('h3', {textContent: tl('Knobs que mudaram')}), el('ul', {}, ...r.moves.map(m => el('li', {textContent: `${title(r.blocks.find(b => b.slot === m.slot) || {category: '', model: m.block, knobs: []})}, ${m.name}: ${br(m.from, 1)} → ${br(m.to, 1)}`}))), el('p', {className: 'hint', textContent: tl('Alterne A e B (teclas A e B). O ouvido decide.')}));
   return box;
 }
 function tuneDone(r) {
@@ -485,19 +486,19 @@ function tuneDone(r) {
   if (r.moves.length) {
     const x = r.into = alt(r.version); if (ab.fin === r.version) ab.fin = x; else delete ab.fin;        // o acabamento acompanha o som que foi ajustado
     into(x, r.blocks);
-    for (const k in want) delete want[k]; say(`Ajuste pronto na versão ${x}. Compare com a ${r.version}.`);
-  } else say('O ajuste fino não achou melhora. Nada foi mudado.');
+    for (const k in want) delete want[k]; say(tl`Ajuste pronto na versão ${x}. Compare com a ${r.version}.`);
+  } else say(tl('O ajuste fino não achou melhora. Nada foi mudado.'));
   tunePanel(true); $('rtune').scrollTop = 0;
 }
 
 /* ---------- barra ---------- */
 function bar() {
   const l = !!listening(), h = hist[ab.cur]; $('abA').setAttribute('aria-pressed', ab.cur === 'A'); $('abB').setAttribute('aria-pressed', ab.cur === 'B'); $('rundo').disabled = !(h?.at > 0); $('rredo').disabled = !(h && h.at < h.list.length - 1);
-  $('rlisten').classList.toggle('on', l); $('rlisten').lastChild.textContent = l ? `Ao vivo no ${S.audition.slot} · parar` : 'Ouvir na pedaleira'; $('room').classList.toggle('live', l);
-  if (document.activeElement !== $('rbpm')) $('rbpm').value = bpm ?? ''; $('btempo').textContent = bpm ? `${br(bpm)} BPM` : 'BPM'; $('btempo').disabled = !ed?.length; $('rfind').hidden = !!bpm || !lib.tracks.includes(edTone + '.wav');
-  const s = ed && planOf()?.source; $('rname').firstChild.textContent = ed ? toneName(edTone) : 'Abrir um timbre'; $('rname').lastChild.textContent = ed ? toneFrom(toneBy(edTone)) : 'patch, clonado ou do zero';
-  $('rsave').disabled = !ed?.length; $('rsave').textContent = s ? `Salvar no ${s.patch}…` : 'Salvar…'; for (const b of ['rlisten', 'abA', 'abB']) $(b).disabled = !ed?.length || b === 'rlisten' && !!S.job;
-  const t = ed && CAT ? ed.reduce((a, b) => a + (CAT[b.category]?.dsp ?? .05), 0) : 0; DSP.className = 'dsp' + (t > 1 ? ' over' : t > .85 ? ' hot' : ''); DSP.firstElementChild.style.setProperty('--v', Math.min(100, t * 100)); DSP.lastElementChild.textContent = t > 1 ? `DSP ${Math.round(t * 100)}%: não cabe` : `DSP ${Math.round(t * 100)}%`;
+  $('rlisten').classList.toggle('on', l); $('rlisten').lastChild.textContent = l ? tl`Ao vivo no ${S.audition.slot} · parar` : tl('Ouvir na pedaleira'); $('room').classList.toggle('live', l);
+  if (document.activeElement !== $('rbpm')) $('rbpm').value = langShow(bpm); $('btempo').textContent = bpm ? `${br(bpm)} BPM` : 'BPM'; $('btempo').disabled = !ed?.length; $('rfind').hidden = !!bpm || !lib.tracks.includes(edTone + '.wav');
+  const s = ed && planOf()?.source; $('rname').firstChild.textContent = ed ? toneName(edTone) : tl('Abrir um timbre'); $('rname').lastChild.textContent = ed ? toneFrom(toneBy(edTone)) : tl('patch, clonado ou do zero');
+  $('rsave').disabled = !ed?.length; $('rsave').textContent = s ? tl`Salvar no ${s.patch}…` : tl('Salvar…'); for (const b of ['rlisten', 'abA', 'abB']) $(b).disabled = !ed?.length || b === 'rlisten' && !!S.job;
+  const t = ed && CAT ? ed.reduce((a, b) => a + (CAT[b.category]?.dsp ?? .05), 0) : 0; DSP.className = 'dsp' + (t > 1 ? ' over' : t > .85 ? ' hot' : ''); DSP.firstElementChild.style.setProperty('--v', Math.min(100, t * 100)); DSP.lastElementChild.textContent = t > 1 ? tl`DSP ${Math.round(t * 100)}%: não cabe` : `DSP ${Math.round(t * 100)}%`;
 }
 function setBpm(v) { v = clamp(Math.round(v * 10) / 10, 30, 300); if (!Number.isFinite(v) || !ed) return; bpm = v; for (const b of ed) for (const p of times(b)) if (b.sync?.[p.i]) { const ms = noteMs(b.sync[p.i]), k = b.knobs.find(k => k.index === p.i); if (ms >= p.min && ms <= p.max && k) k.value = snap(p, ms); else delete b.sync[p.i] } commit() }
 /* o andamento abre ao lado de quem pediu: o botao da barra ou o painel do delay */
@@ -507,14 +508,14 @@ $('ptempo').addEventListener('beforetoggle', e => {
   Object.assign(p.style, {left: x + 'px', top: up ? 'auto' : r.bottom + 12 + 'px', bottom: up ? innerHeight - r.top + 10 + 'px' : 'auto'}); p.style.setProperty('--ox', mid - x + 'px'); p.style.setProperty('--oy', up ? '100%' : '0');
 });
 let rt = []; function rtap() { const n = performance.now(); if (rt.length && n - rt.at(-1) > 2200) rt = []; rt.push(n); rt = rt.slice(-9); if (rt.length > 2) setBpm(60000 / ((rt.at(-1) - rt[0]) / (rt.length - 1))) }
-const listen = () => { if (listening()) return go('tone/stop'); if (!ed?.length) return say('Ponha ao menos um bloco antes de ouvir.', 1); clearTimeout(saveT); unsaved = null; whole = false; pend.clear(); go('tone/listen', clone(payload())) };
+const listen = () => { if (listening()) return go('tone/stop'); if (!ed?.length) return say(tl('Ponha ao menos um bloco antes de ouvir.'), 1); clearTimeout(saveT); unsaved = null; whole = false; pend.clear(); go('tone/listen', clone(payload())) };
 $('rlisten').onclick = listen;
 /* sair da sala: salva o que falta no computador e volta para a tela de onde voce veio */
-const leave = async () => { const p = planOf(), n = ed && p?.source ? delta().list.length : 0; await flush(); tab(back); if (n) say(`Seus ajustes no ${p.source.patch} ficaram guardados no computador. Para ficarem na pedaleira, salve o patch na Sala.`) };
+const leave = async () => { const p = planOf(), n = ed && p?.source ? delta().list.length : 0; await flush(); tab(back); if (n) say(tl`Seus ajustes no ${p.source.patch} ficaram guardados no computador. Para ficarem na pedaleira, salve o patch na Sala.`) };
 $('rback').onclick = leave; $('rsave').onclick = () => saveBox(); $('rname').onclick = () => openBox(); $('songx').onclick = () => songPanel(false);
 $('abA').onclick = () => pickAB('A'); $('abB').onclick = () => pickAB('B'); $('abeq').onclick = level; $('rundo').onclick = () => undo(-1); $('rredo').onclick = () => undo(1);
-$('rbpm').onchange = () => { if ($('rbpm').value) setBpm(+$('rbpm').value) }; $('rtap').onpointerdown = e => { e.preventDefault(); rtap() }; $('rtap').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); rtap() } };
-$('rfind').onclick = async () => { const b = $('rfind'); b.disabled = true; b.textContent = 'Ouvindo…'; try { setBpm((await post('tempo', {track: edTone + '.wav'})).bpm) } catch (e) { say(e.message, 1) } finally { b.disabled = false; b.textContent = 'Medir na música' } };
+langField($('rbpm'), 30, 300); $('rbpm').onchange = () => { if ($('rbpm').value) setBpm(langNum($('rbpm').value)) }; $('rtap').onpointerdown = e => { e.preventDefault(); rtap() }; $('rtap').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); rtap() } };
+$('rfind').onclick = async () => { const b = $('rfind'); b.disabled = true; b.textContent = tl('Ouvindo…'); try { setBpm((await post('tempo', {track: edTone + '.wav'})).bpm) } catch (e) { say(e.message, 1) } finally { b.disabled = false; b.textContent = tl('Medir na música') } };
 $('rprev').onclick = () => walk(view - 1); $('rnext').onclick = () => walk(view + 1);
 addEventListener('keydown', e => {
   if ($('sala').hidden || document.querySelector('.dlg:not(.bye)') || $('ptempo').matches(':popover-open') || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !ed) return; const k = e.key.toLowerCase(), btn = e.target.tagName === 'BUTTON';
@@ -534,6 +535,6 @@ es.addEventListener('message', () => {
   prevJob = S.job; if (resend && !S.job && ed) { resend = false; if (listening()) { whole = true; pump() } } if ($('sala').hidden) return; const on = !!listening(); if (on !== was) { was = on; bar(); if (ed?.length) wires() }
   for (const [id, k] of [['vin', 'dry'], ['vout', 'wet']]) $(id).style.clipPath = `inset(${100 - clamp(((l[k] ?? -180) + 60) / 60, 0, 1) * 100}% 0 0 0)`;
   const a = gainOf('A'), b = gainOf('B'), d = a != null && b != null ? b - a : null; $('abeq').disabled = d == null || Math.abs(d) < .5;
-  $('abinfo').textContent = !ab.A || !ab.B || !on ? '' : d == null ? 'toque um pouco em A e B' : Math.abs(d) < .5 ? 'mesmo volume' : `${d > 0 ? 'B' : 'A'} está ${br(Math.abs(d))} dB mais alta`;
-  if (view != null && $('nin') && l.dry != null) { const p = modelOf(ed[view]).params.find(p => p.i === 0), v = l.dry + (p ? val(ed[view], p) : 0); pk = Math.max(v, pk - 1.2); $('nin').style.transform = `scaleX(${clamp((pk + 60) / 60, 0, 1)})`; $('nin').className = pk > 0 ? 'clip' : pk > -6 ? 'hot' : ''; if (pk > -60) $('nintx').textContent = `${br(pk, 0)} dBFS` + (pk > 0 ? ': passou do limite, baixe o Input.' : '') }
+  $('abinfo').textContent = !ab.A || !ab.B || !on ? '' : d == null ? tl('toque um pouco em A e B') : Math.abs(d) < .5 ? tl('mesmo volume') : tl`${d > 0 ? 'B' : 'A'} está ${br(Math.abs(d))} dB mais alta`;
+  if (view != null && $('nin') && l.dry != null) { const p = modelOf(ed[view]).params.find(p => p.i === 0), v = l.dry + (p ? val(ed[view], p) : 0); pk = Math.max(v, pk - 1.2); $('nin').style.transform = `scaleX(${clamp((pk + 60) / 60, 0, 1)})`; $('nin').className = pk > 0 ? 'clip' : pk > -6 ? 'hot' : ''; if (pk > -60) $('nintx').textContent = `${br(pk, 0)} dBFS` + (pk > 0 ? tl(': passou do limite, baixe o Input.') : '') }
 });

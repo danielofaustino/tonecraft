@@ -3,7 +3,8 @@ skillsScope: project
 
 context: |
   Language: write all artifacts in English. CHANGELOG.md entries and commit messages are in English too.
-  Text shown in the app stays in Brazilian Portuguese; quote it as it appears on screen.
+  Text shown in the app is written in the code in Brazilian Portuguese and every text has its English entry in ui/en.js; quote the
+  Portuguese as it appears on screen. tests/validate_language.py fails when an entry is missing, different or unused.
 
   The user is a guitarist: describe changes by what they hear and see, not by code.
 

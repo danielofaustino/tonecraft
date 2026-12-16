@@ -279,6 +279,34 @@ def favorite(label, on):
     return {"favs": c["fav_patches"]}
 
 
+# ---------- idioma da tela ----------
+# So a tela muda: programas, planos e mensagens continuam em portugues, e ui/lang.js traduz na hora de mostrar.
+LANGS = {"pt": "pt-BR", "en": "en"}
+
+
+def keep_lang(lang):
+    with FAVS:
+        c = json.loads(gr.CONFIG.read_text()) if gr.CONFIG.exists() else {}
+        c["lang"] = lang; tmp = gr.CONFIG.with_suffix(".tmp")
+        tmp.write_text(json.dumps(c, indent=1)); tmp.replace(gr.CONFIG)
+
+
+def page_lang(accept=""):
+    """Idioma escolhido. Sem escolha: quem ja usava o app fica em portugues; instalacao nova segue o navegador (portugues ou ingles) e guarda."""
+    if gr.CONFIG.exists():
+        try: v = json.loads(gr.CONFIG.read_text()).get("lang")
+        except (OSError, ValueError, AttributeError): v = None
+        return v if isinstance(v, str) and v in LANGS else "pt"
+    lang = "pt" if re.match(r"\s*pt\b", accept, re.I) else "en"
+    try: keep_lang(lang)            # senao a primeira configuracao salva pareceria "quem ja usava"
+    except OSError: pass
+    return lang
+
+
+def index_page(lang):
+    return (ROOT / "ui/index.html").read_text().replace('<html lang="pt-BR">', f'<html lang="{LANGS[lang]}">', 1).encode()
+
+
 def search(q):
     q = (q or "").strip()[:200]
     if not q: raise Fail("digite uma busca ou cole um link")
@@ -769,6 +797,11 @@ def api(path, b):
     elif path == "settings/save":
         if STATE["rec"] != "idle": raise Fail("gravando: espere terminar")
         return save_settings(b)
+    elif path == "settings/lang":
+        if STATE["rec"] != "idle": raise Fail("gravando: espere terminar")
+        if b.get("lang") not in LANGS: raise Fail("idioma invalido")
+        try: keep_lang(b["lang"])
+        except OSError as e: raise Fail(f"nao consegui guardar as configuracoes ({e.strerror})")
     elif path == "slots/files": return slot_files()
     elif path == "patch/open":
         lab = "atual" if b.get("patch") == "atual" else patch_label(b.get("patch"))
@@ -842,7 +875,7 @@ class H(BaseHTTPRequestHandler):
         if not self.ok_host(): return self.send(403)
         try:
             if u.path == "/":
-                return self.send(200, (ROOT / "ui/index.html").read_bytes(), "text/html; charset=utf-8", Set_Cookie=f"gr={TOKEN}; HttpOnly; SameSite=Strict; Path=/",
+                return self.send(200, index_page(page_lang(self.headers.get("Accept-Language", ""))), "text/html; charset=utf-8", Set_Cookie=f"gr={TOKEN}; HttpOnly; SameSite=Strict; Path=/",
                                  X_Frame_Options="DENY", Referrer_Policy="strict-origin-when-cross-origin")
             if u.path == "/t3k/callback": return self.t3k_callback(parse_qs(u.query))     # protegido pelo state do PKCE
             if not self.ok_cookie(): return self.send(403)
@@ -876,7 +909,8 @@ class H(BaseHTTPRequestHandler):
             msg = "Pronto! Pode fechar esta janela e voltar ao ToneCraft." + (" Baixando o tom escolhido..." if r.get("tone_id") else "")
         except T.T3KError as e:
             bump(t3k={"error": str(e), "at": time.time()}); msg = f"Nao deu certo: {e}"
-        html = f"<!doctype html><meta charset=utf-8><title>ToneCraft</title><body style='font:16px sans-serif;background:#131110;color:#efe6d8;padding:40px'><h2>ToneCraft + TONE3000</h2><p>{msg}</p><script>setTimeout(()=>window.close(),1500)</script>"
+        lang = LANGS[page_lang(self.headers.get("Accept-Language", ""))]
+        html = f"<!doctype html><html lang={lang}><meta charset=utf-8><title>ToneCraft</title><body style='font:16px sans-serif;background:#131110;color:#efe6d8;padding:40px'><h2>ToneCraft + TONE3000</h2><p id=m></p><script src=/ui/en.js></script><script src=/ui/lang.js></script><script>document.getElementById('m').textContent=ts({json.dumps(msg).replace('<', chr(92) + 'u003c')});setTimeout(()=>window.close(),1500)</script>"
         return self.send(200, html.encode(), "text/html; charset=utf-8")
 
     def events(self):

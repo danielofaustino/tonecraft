@@ -18,16 +18,16 @@
   const PY = { s: [250, 224, 198], super: [248, 222, 196], t: [256, 0, 200], lp: [238, 0, 200], sg: [240, 0, 204], semi: [240, 0, 202], offset: [248, 0, 200] };
 
   window.GUITAR_TYPES = [
-    { id: 's-sss', shape: 's', label: 'S-style · SSS', hint: '3 singles, chave de 5 posições', pickups: { ponte: 'single', meio: 'single', braco: 'single' }, positions: ['ponte', 'ponte+meio', 'meio', 'meio+braco', 'braco'], split: '' },
-    { id: 's-hss', shape: 's', label: 'S-style · HSS', hint: 'humbucker na ponte, singles no meio e no braço', pickups: { ponte: 'humbucker', meio: 'single', braco: 'single' }, positions: ['ponte', 'ponte+meio', 'meio', 'meio+braco', 'braco'], split: 'ponte' },
-    { id: 'super-hh', shape: 'super', label: 'Superstrat · HH', hint: '2 humbuckers, chave de 3', pickups: { ponte: 'humbucker', meio: 'nenhum', braco: 'humbucker' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
-    { id: 'super-hsh', shape: 'super', label: 'Superstrat · HSH', hint: 'humbuckers nas pontas, single no meio', pickups: { ponte: 'humbucker', meio: 'single', braco: 'humbucker' }, positions: ['ponte', 'ponte+meio', 'meio', 'meio+braco', 'braco'], split: '' },
-    { id: 't-ss', shape: 't', label: 'T-style · SS', hint: 'single na ponte (inclinado) e no braço', pickups: { ponte: 'single', meio: 'nenhum', braco: 'single' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
-    { id: 'lp-hh', shape: 'lp', label: 'Single-cut · HH', hint: 'corpo maciço de um corte, 2 humbuckers', pickups: { ponte: 'humbucker', meio: 'nenhum', braco: 'humbucker' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
-    { id: 'lp-p90', shape: 'lp', label: 'Single-cut · P90', hint: 'corpo de um corte com 2 P90 (soapbar)', pickups: { ponte: 'p90', meio: 'nenhum', braco: 'p90' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
-    { id: 'sg-hh', shape: 'sg', label: 'Double-cut fino · HH', hint: 'corpo fino de dois chifres pontudos', pickups: { ponte: 'humbucker', meio: 'nenhum', braco: 'humbucker' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
-    { id: 'semi-hh', shape: 'semi', label: 'Semi-acústica · HH', hint: 'corpo grande com furos em f', pickups: { ponte: 'humbucker', meio: 'nenhum', braco: 'humbucker' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
-    { id: 'offset-ss', shape: 'offset', label: 'Offset · SS', hint: 'cintura deslocada, 2 singles', pickups: { ponte: 'single', meio: 'nenhum', braco: 'single' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
+    { id: 's-sss', shape: 's', label: 'S-style · SSS', hint: tl('3 singles, chave de 5 posições'), pickups: { ponte: 'single', meio: 'single', braco: 'single' }, positions: ['ponte', 'ponte+meio', 'meio', 'meio+braco', 'braco'], split: '' },
+    { id: 's-hss', shape: 's', label: 'S-style · HSS', hint: tl('humbucker na ponte, singles no meio e no braço'), pickups: { ponte: 'humbucker', meio: 'single', braco: 'single' }, positions: ['ponte', 'ponte+meio', 'meio', 'meio+braco', 'braco'], split: 'ponte' },
+    { id: 'super-hh', shape: 'super', label: 'Superstrat · HH', hint: tl('2 humbuckers, chave de 3'), pickups: { ponte: 'humbucker', meio: 'nenhum', braco: 'humbucker' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
+    { id: 'super-hsh', shape: 'super', label: 'Superstrat · HSH', hint: tl('humbuckers nas pontas, single no meio'), pickups: { ponte: 'humbucker', meio: 'single', braco: 'humbucker' }, positions: ['ponte', 'ponte+meio', 'meio', 'meio+braco', 'braco'], split: '' },
+    { id: 't-ss', shape: 't', label: 'T-style · SS', hint: tl('single na ponte (inclinado) e no braço'), pickups: { ponte: 'single', meio: 'nenhum', braco: 'single' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
+    { id: 'lp-hh', shape: 'lp', label: 'Single-cut · HH', hint: tl('corpo maciço de um corte, 2 humbuckers'), pickups: { ponte: 'humbucker', meio: 'nenhum', braco: 'humbucker' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
+    { id: 'lp-p90', shape: 'lp', label: 'Single-cut · P90', hint: tl('corpo de um corte com 2 P90 (soapbar)'), pickups: { ponte: 'p90', meio: 'nenhum', braco: 'p90' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
+    { id: 'sg-hh', shape: 'sg', label: tl('Double-cut fino · HH'), hint: tl('corpo fino de dois chifres pontudos'), pickups: { ponte: 'humbucker', meio: 'nenhum', braco: 'humbucker' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
+    { id: 'semi-hh', shape: 'semi', label: tl('Semi-acústica · HH'), hint: tl('corpo grande com furos em f'), pickups: { ponte: 'humbucker', meio: 'nenhum', braco: 'humbucker' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
+    { id: 'offset-ss', shape: 'offset', label: 'Offset · SS', hint: tl('cintura deslocada, 2 singles'), pickups: { ponte: 'single', meio: 'nenhum', braco: 'single' }, positions: ['ponte', 'ponte+braco', 'braco'], split: '' },
   ];
 
   function pickup(type, y, slant) {

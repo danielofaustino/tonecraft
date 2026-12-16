@@ -3,6 +3,9 @@
 **Timbres, gravação e vídeo com a Hotone Ampero II Stage, no Linux.** Gratuito e de código aberto (**GPL-3.0**), feito por um
 guitarrista para facilitar a vida de quem usa a Ampero II Stage na saga dos timbres.
 
+O app funciona em **português e inglês**. *The app runs in English too: see [Command line and status](#command-line-formerly-guitarreel)
+below, or the [English page](https://tonecraft.pages.dev/en/).*
+
 > Projeto independente: não é afiliado, patrocinado nem aprovado pela Hotone nem pelo TONE3000.
 > "Hotone" e "Ampero" são marcas dos seus donos. Use por sua conta e risco e faça um backup oficial antes.
 
@@ -123,6 +126,9 @@ A escolha do tipo de guitarra:
 Ligue a Ampero pelo USB-C (firmware **V1.7.0**). Em **Configurações**, confira a pedaleira (USB, MIDI, áudio) e escolha a
 webcam. Feche o app da Hotone no celular (Bluetooth) enquanto usa o ToneCraft.
 
+**Idioma:** na primeira vez, o app segue o idioma do navegador (português ou, para os outros, inglês). Para trocar, use
+**Configurações → Idioma · Language**. Os timbres, os patches e as medições continuam iguais.
+
 **TONE3000 (opcional):** cada usuário cria a sua chave grátis em tone3000.com → Settings → API Keys e cola a chave
 **publicável** (`t3k_pub_…`) em Configurações. A sessão fica só no seu computador.
 
@@ -195,6 +201,7 @@ differs by more than 1.5 dB. Distance compares tonal balance only (100 Hz-6 kHz)
 | Tone room: live A/B, bypass, block changes | run on the pedal (2026-12-16): one knob or bypass about 0.7 s from the command line; returning to the original is exact. The owner played through it and reported it working |
 | Open, edit and rewrite an existing patch (`patch-open`, `apply --update`) | run on the pedal (2026-12-16) with a factory patch that uses scenes: copy to an empty slot, update of that copy, original byte-identical. Opening, live edits and saving a copy also done from the UI |
 | Fine tuning (`tune`) | one run on the pedal (2026-12-16): measurement noise 0.01, distance to the request cut from 4.0 to 2.0, stopped there because several knobs hit the allowed range |
+| English interface | every screen opened in both languages with the simulated pedal; **not used with the real pedal yet** |
 | Finishing suggestions, gate calibration (`gate-cal`), recording on the spot (`play`) | simulated pedal only (tests and UI); **not run on the real pedal yet** |
 
 It does **not** recover the exact effect chain: it estimates gain class, delay and reverb tail, and suggests amp (or a loaded NAM model) and cab.

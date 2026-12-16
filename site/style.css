@@ -96,6 +96,7 @@ footer p + p { margin-top: .7rem; } footer a { color: var(--text); }
   .wrap { padding: 0 1.15rem; }
   .toggle { width: 2.25rem; height: 2.25rem; left: .4rem; bottom: .4rem; }
 }
+@media (max-width: 30rem) { .bar .wrap { gap: .6rem; } .support summary { padding: 0 .8rem; } .support summary svg, .support .wide { display: none; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { animation: none !important; transition: none !important; } }
 @media (prefers-reduced-transparency: reduce) { .bar { background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; } .toggle { background: #141210; } }
 @media (prefers-contrast: more) { :root { --soft: #ddd7cf; --line: rgba(255,255,255,.45); } }
