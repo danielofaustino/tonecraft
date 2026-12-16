@@ -429,8 +429,8 @@ function mres(m){$('mres').replaceChildren();if(!m)return;const n={cab:'Melhor c
   $('mres').append(el('table',{},el('tr',{},...['','Modelo','Distância medida'].map(h=>el('th',{textContent:h}))),...['antes','cab','ir'].filter(k=>m.real[k]).map(k=>el('tr',{},el('td',{textContent:n[k]}),el('td',{textContent:m.real[k].label}),el('td',{textContent:m.real[k].measured.toFixed(1)+' dB'})))),
   el('p',{className:'hint',textContent:(m.tie?'Caixa e IR empatam. ':'')+`Menor é mais parecido. A própria gravação varia ${m.repeatability.toFixed(1)} dB entre as metades, então diferenças menores que isso não significam nada. Compara só o equilíbrio de frequências, de 100 Hz a 6 kHz.`}))}
 /* tarefas que assumem a pedaleira: o segundo clique confirma */
-for(const[b,f]of[['cabs',()=>go('tone/cabs')],['match',()=>go('tone/match',{tone:edTone,take:$('mtake').value,prefer:$('mpref').value})],['search',()=>go('tone/search',{tone:edTone,take:$('mtake').value,amps:$('samps').value.split(',')})]]){const t=$(b).textContent;let h;
-  $(b).onclick=async()=>{clearTimeout(h);if($(b).dataset.arm){delete $(b).dataset.arm;$(b).textContent=t;await flush();return f()}$(b).dataset.arm=1;$(b).textContent='Vai assumir a pedaleira. Clique de novo';h=setTimeout(()=>{delete $(b).dataset.arm;$(b).textContent=t},6000)}}
+for(const[b,f]of[['cabs',()=>go('tone/cabs')],['match',()=>go('tone/match',{tone:edTone,take:$('mtake').value,prefer:$('mpref').value})],['search',()=>go('tone/search',{tone:edTone,take:$('mtake').value,amps:$('samps').value.split(',')})]]){let h,t;
+  $(b).onclick=async()=>{clearTimeout(h);if($(b).dataset.arm){delete $(b).dataset.arm;$(b).textContent=t;await flush();return f()}t=$(b).textContent;$(b).dataset.arm=1;$(b).textContent='Vai assumir a pedaleira. Clique de novo';h=setTimeout(()=>{delete $(b).dataset.arm;$(b).textContent=t},6000)}}
 
 /* guitarra */
 const PK={ponte:'Ponte',meio:'Meio',braco:'Braço'},TY=['nenhum','single','humbucker','p90'],CB=['ponte','ponte+meio','meio','meio+braco','braco','ponte+braco','ponte+meio+braco'];

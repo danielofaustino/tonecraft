@@ -54,7 +54,7 @@ def fetch(source):
     if Path(source).exists():
         return Path(source), Path(source).stem
     (ROOT / "tracks").mkdir(exist_ok=True)
-    r = subprocess.run([str(ROOT / ".venv/bin/yt-dlp"), "--js-runtimes", "node", "--no-playlist", "-q", "--no-warnings", "-x", "--audio-format", "wav",
+    r = subprocess.run([str(ROOT / ".venv/bin/python"), "-m", "yt_dlp", "--js-runtimes", "node", "--no-playlist", "-q", "--no-warnings", "-x", "--audio-format", "wav",
                         "--restrict-filenames", "--print", "after_move:filepath", "-o",
                         str(ROOT / "tracks" / "%(title).80B.%(ext)s"), "--", source], capture_output=True, text=True)
     if r.returncode: die(r.stderr[-600:])

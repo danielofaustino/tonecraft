@@ -81,6 +81,17 @@ with tempfile.TemporaryDirectory() as td:
     finally: ui.gr.ROOT = root
 check(raises(lambda: ui.api("tone/live", {"tone": "x", "blocks": []})), "edicao ao vivo sem timbre tocando e recusada")
 
+# ---------- caixas e IRs ja medidos ----------
+with tempfile.TemporaryDirectory() as td:
+    root, ui.gr.ROOT = ui.gr.ROOT, Path(td)
+    try:
+        check(ui.cabs_state() == {"cabs": False}, "nunca mediu: pede para medir")
+        (Path(td) / "cabs.json").write_text(json.dumps({"irs": {"1": "V30"}, "cabs": []})); check(ui.cabs_state()["cabs_old"] is False, "ja mediu: nao pede de novo")
+        dev = lambda irs: (Path(td) / "pedal.json").write_text(json.dumps({"device": {"irs": irs}}))
+        dev({"1": "V30"}); check(ui.cabs_state()["cabs_old"] is False, "mesmos IRs: a medicao continua valendo")
+        dev({"1": "V30", "2": "Novo"}); check(ui.cabs_state()["cabs_old"] is True, "IR novo na pedaleira: avisa que precisa medir")
+    finally: ui.gr.ROOT = root
+
 # ---------- favoritos ----------
 with tempfile.TemporaryDirectory() as td:
     cfg, ui.gr.CONFIG = ui.gr.CONFIG, Path(td) / "config.json"

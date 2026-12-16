@@ -407,7 +407,8 @@ function songPanel(open) {
     p('', `Ganho ${({clean: 'limpo', crunch: 'crunch', drive: 'drive'})[a.gain] || a.gain} (confiança ${a.gain_confidence}), ${a.delay_ms ? `eco de ${br(a.delay_ms, 0)} ms` : 'sem eco detectado'}${a.reverb?.rt60 ? `, reverb de ~${br(a.reverb.rt60)} s` : ''}${a.bpm ? `, ${br(a.bpm)} BPM` : ''}.`),
     ...(g ? [el('h3', {textContent: `Na sua ${g.guitar}: ${g.voicing}`}), ...g.notes.map(n => p('hint', n))] : []), ...(t.plan.avisos || []).map(w => p('warn', w)),
     p('hint', 'A análise não mede modulação (chorus, phaser, flanger), wah, o microfone exato nem o captador. Se você ouvir algo disso na música, ponha na Sala.'));
-  $('nocabs').hidden = !!lib.cabs; mres(t.plan.match);
+  $('nocabs').textContent = !lib.cabs ? 'Antes da primeira vez é preciso medir as caixas e os IRs da pedaleira.' : lib.cabs_old ? `Os IRs da pedaleira mudaram desde a medição de ${lib.cabs_at}: meça de novo antes de procurar.` : `Caixas e IRs já medidos${lib.cabs_at ? ' em ' + lib.cabs_at : ''}: vale para todas as músicas. Só meça de novo se trocar algum IR na pedaleira.`;
+  if (!$('cabs').dataset.arm) $('cabs').textContent = lib.cabs && !lib.cabs_old ? 'Medir de novo (~4 min)' : 'Medir caixas e IRs (~4 min)'; mres(t.plan.match);
 }
 const closeDrawers = () => { songPanel(false); slide($('rtune'), false) };
 function progress() { if (S.job && $('tuneprog')) $('tuneprog').textContent = S.job + (S.progress ? ': ' + S.progress : '…') }

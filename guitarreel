@@ -120,7 +120,7 @@ def cmd_track(a):
         run("ffmpeg", "-v", "error", "-y", "-i", a.source, "-vn", "-ar", RATE, "-ac", 2, out)
     else:
         tpl = str(TRACKS / "%(title).80B.%(ext)s")
-        path = run(ROOT / ".venv/bin/yt-dlp", "--js-runtimes", "node", "--no-playlist", "-q", "-x", "--audio-format", "wav", "--restrict-filenames",
+        path = run(ROOT / ".venv/bin/python", "-m", "yt_dlp", "--js-runtimes", "node", "--no-playlist", "-q", "-x", "--audio-format", "wav", "--restrict-filenames",
                    "--postprocessor-args", f"ExtractAudio:-ar {RATE} -ac 2",
                    "--print", "after_move:filepath", "-o", tpl, "--", a.source).strip().splitlines()[-1]
         out = Path(path)

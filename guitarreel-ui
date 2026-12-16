@@ -3,7 +3,7 @@
 
 So orquestra: gravacao vem de `guitarreel`, timbre de `guitartone`, busca/download do yt-dlp.
 """
-import argparse, importlib.machinery, importlib.util, json, os, re, secrets, signal, subprocess, sys, threading, time, webbrowser
+import argparse, importlib.machinery, importlib.util, json, os, re, secrets, signal, subprocess, sys, threading, time, traceback, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -284,7 +284,8 @@ def search(q):
     if not q: raise Fail("digite uma busca ou cole um link")
     m = YT_ID.search(q) if ("youtu" in q or re.fullmatch(r"[A-Za-z0-9_-]{11}", q)) else None
     target = f"https://www.youtube.com/watch?v={m.group(1)}" if m else f"ytsearch12:{q}"
-    r = subprocess.run([str(ROOT / ".venv/bin/yt-dlp"), "--js-runtimes", "node", "--no-warnings", "--no-playlist", "--flat-playlist", "-J", "--", target],
+    # pelo modulo: o atalho .venv/bin/yt-dlp guarda o caminho de quando foi instalado e quebra se a pasta do projeto mudar
+    r = subprocess.run([str(ROOT / ".venv/bin/python"), "-m", "yt_dlp", "--js-runtimes", "node", "--no-warnings", "--no-playlist", "--flat-playlist", "-J", "--", target],
                        capture_output=True, text=True, timeout=60)
     if r.returncode: raise Fail(r.stderr.strip()[-300:])
     d = json.loads(r.stdout)
@@ -327,6 +328,15 @@ def stem_wav(q):
     return out.getvalue()
 
 
+def cabs_state():
+    """As caixas e IRs ja foram medidos? Quando, e se a lista de IRs da pedaleira mudou desde entao (ultima lista lida, em pedal.json)."""
+    f = gr.ROOT / "cabs.json"
+    if not f.exists(): return {"cabs": False}
+    dev = gr.ROOT / "pedal.json"; had = json.loads(f.read_text()).get("irs", {})
+    now = (json.loads(dev.read_text()).get("device") or {}).get("irs") if dev.exists() else None
+    return {"cabs": True, "cabs_at": time.strftime("%d/%m/%Y", time.localtime(f.stat().st_mtime)), "cabs_old": bool(now) and {str(k): v.strip() for k, v in now.items() if v.strip()} != had}
+
+
 def library():
     ls = lambda p, g: sorted((x for x in p.glob(g)), key=lambda x: x.stat().st_mtime, reverse=True) if p.exists() else []
     tones = []
@@ -338,7 +348,7 @@ def library():
         blank = [x for x in json.loads(p.read_text()).get("vazios", []) if x not in used]
     return {"tracks": [x.name for x in ls(gr.TRACKS, "*.wav")], "takes": [x.parent.name for x in ls(gr.TAKES, "*/audio.f32")],
             "outs": [x.name for x in ls(gr.OUT, "*.mp4")], "tones": tones, "blank": blank, "config": gr.cfg(), "guitars": guitars.load(),
-            "voicings": [{"key": k, "label": l} for k, l, _ in guitars.voicings(guitars.active())], "cabs": (gr.ROOT / "cabs.json").exists()}
+            "voicings": [{"key": k, "label": l} for k, l, _ in guitars.voicings(guitars.active())], **cabs_state()}
 
 
 _PLUG = {"at": 0, "on": False}
@@ -866,6 +876,9 @@ class H(BaseHTTPRequestHandler):
             self.send(200, json.dumps(api(self.path.removeprefix("/api/"), b)).encode())
         except (Fail, SystemExit, subprocess.TimeoutExpired, KeyError, ValueError) as e:
             self.send(400, json.dumps({"error": str(e)}).encode())
+        except ConnectionError: raise           # a janela fechou no meio: ninguem para avisar
+        except Exception as e:                  # sem resposta, a tela so diria "Failed to fetch"
+            traceback.print_exc(); self.send(500, json.dumps({"error": f"erro no programa: {e}"}).encode())
 
 
 class Server(ThreadingHTTPServer):
