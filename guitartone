@@ -302,13 +302,6 @@ def build_plan(name, a, amp=None, cab=None, drive=None, reverb=False, target="",
     avisos, eq_gains = [], None
     if a.get("active_seconds", 99) < 20:
         avisos.append(f"trecho curto ({a['active_seconds']} s de guitarra): escolha 30-60 s de solo para medidas mais estaveis")
-    if cp := dynamics.comp_plan(a["gain"], a.get("crest_db", 99), a.get("level_spread_db", 99)):
-        add("DYN", cp["model"], cp["knobs"], cp["why"], cp["confidence"], role="COMP")
-    if gp := dynamics.gate_plan(a["gain"], a.get("noise")):
-        if gp["knobs"]: add("DYN", gp["model"], gp["knobs"], gp["why"], gp["confidence"], role="GATE")
-        else:   # medido 2026-12-03: Smooth Gate no padrao piorou a distancia de 6.7 para 13.2 dB (cortou notas)
-            avisos.append(gp["why"].replace("; knob no padrao (sem calibracao: rode `guitartone gate-cal`)", "")
-                          + ": gate recomendado, mas NAO adicionado sem calibracao (no padrao ele cortou as notas no teste)")
     if drive: add("DRV", drive, {}, "pedido por --drive")
     prof = None
     if strategy == "nam" and not nam_slot and ref is not None:
@@ -417,11 +410,7 @@ def cmd_analyze(o):
         sf.write(d / "guitarra.wav", g.T, SR, subtype="PCM_24")
         print(f"  stem: {d/'guitarra.wav'}  <- OUCA antes de confiar na analise")
     a = analyze(g)
-    import dynamics, reamp
-    dry, take = dynamics.latest_dry(ROOT / "takes")
-    if dry is not None:
-        fl, pl = dynamics.noise_and_play(dry, 48000)
-        a["noise"] = {"floor_db": fl, "play_db": pl, "take": take}
+    import reamp
     rt, n, rc = find_reverb(g.mean(0) / (np.abs(g).max() + 1e-12))
     a["reverb"] = {"rt60": rt, "tails": n, "confidence": rc}
     a["confidence"]["reverb"] = rc
@@ -604,6 +593,16 @@ def cmd_cabs(_):
     reamp, gr = modules()
     res, flat = reamp.measure_cabs(sys.modules[__name__], gr)
     print(f"{len(res) - len(flat)} caixas e IRs medidos")
+
+
+def cmd_gate_cal(_):
+    """Em que nivel do sinal seco cada posicao do Threshold fecha. Uma vez por pedaleira; so guarda se as medidas se repetirem."""
+    import dynamics
+    reamp, gr = modules(); t0 = time.monotonic()
+    cal = reamp.measure_gates(sys.modules[__name__], gr, sorted(set(dynamics.GATE_MODEL.values())))
+    d = pedal.local(); d["gate_cal"] = cal; d["gate_cal_at"] = datetime.now().strftime("%Y-%m-%d"); pedal.save_json(pedal.LOCAL, d)
+    for m, c in cal.items(): print(f"{m}: " + ", ".join(f"{k:g} -> {v:g} dBFS" for k, v in c))
+    print(f"gate calibrado em {time.monotonic() - t0:.0f} s")
 
 
 def best_di(gr, take, seconds=12):
@@ -1584,6 +1583,7 @@ def main():
     s.add_argument("--amp", action="append", help="amp a incluir (nome do catalogo ou real)"); s.add_argument("--limit", type=int, default=8)
     s.add_argument("--nam", action="store_true", help="inclui os NAM carregados"); s.add_argument("--only-nam", action="store_true"); s.set_defaults(f=cmd_search)
     sp.add_parser("cabs", help="mede a resposta de todas as caixas e IRs (~4 min, pedaleira parada)").set_defaults(f=cmd_cabs)
+    sp.add_parser("gate-cal", help="calibra o noise gate uma vez (~2 min, pedaleira parada)").set_defaults(f=cmd_gate_cal)
     s = sp.add_parser("tune", help="ajuste fino dos knobs, medido na corrente"); s.add_argument("plan"); s.add_argument("--take", help="seu sinal seco; sem ele, um sinal de teste")
     s.add_argument("--goal", action="append", metavar="FAIXA=N", help="grave, corpo, medio, presenca, brilho ou saturacao, de -3 a 3 passos"); s.add_argument("--ref", action="store_true", help="chegar mais perto da gravacao")
     s.add_argument("--write", action="store_true", help="grava no plano (o anterior fica em plan.antes.json)"); s.set_defaults(f=cmd_tune)

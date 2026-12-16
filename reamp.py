@@ -322,6 +322,44 @@ def match(gt, gr, plan, ref, ref_sr, di):
     return {"ranking": ranked[:12], "real": real, "repeatability": repeatability(ref, ref_sr)}
 
 
+# ---------- calibracao do gate ----------
+GATE_KNOBS = (5, 15, 25, 35, 50, 70)
+GATE_FAST = {"Smooth Gate": {"Attack": 1, "Release": 10, "Hold": 0}}     # so durante a medida: sem isso o atraso do fechamento entraria no limiar
+GATE_SAME = 2.0             # dB: a mesma posicao medida duas vezes tem de dar isto
+
+
+def measure_gates(gt, gr, models):
+    """{modelo: [[knob, dBFS do sinal seco em que fecha], ...]}. Uma nota que cai devagar, em repeticao, por cada posicao do Threshold."""
+    import dynamics as D
+    x = D.sweep(RATE); per = len(x) / RATE; total = len(models) * (len(GATE_KNOBS) + 1)
+    loop = np.tile(x * 10**(-USB_GAIN / 20), int((WARM + (total + 2) * (per + 1.5) + 20) / per) + 1).astype("f4")
+    cat, out, n = gt.catalog(), {}, 0
+    with Rig(gt, gr).session() as rig, rig.playing(loop) as (raw, play):
+        rig.power(())
+        bare = rig.grab(raw, WARM, per); top = D.sweep_top(bare)
+        if top < -60: gt.die("o reamp voltou mudo: confira o cabo USB e o volume da Ampero no PC")
+        floor = D.close_level(bare) or D.SWEEP_TOP - D.SWEEP_DROP          # onde a nota some no ruido da propria medida
+        for model in models:
+            idx = {p.name: p.index for p in cat.find("DYN", model).params}
+            rig.set_model(0, "DYN", model)
+            for k, v in GATE_FAST.get(model, {}).items(): rig.cmd("param", 0, idx[k], f"{v:g}")
+            rig.power((0,)); pts = []
+
+            def at(knob):
+                nonlocal n
+                rig.cmd("param", 0, idx["Threshold"], f"{knob:g}")
+                v = D.close_level(rig.grab(raw, .8, per), RATE, top_ref=top); n += 1
+                left = int((total - n) * (per + 1))
+                print(f"{100*n//total:3d}%|#| {n}/{total} [00:00<{left//60:02d}:{left%60:02d}, {model}]", file=sys.stderr, flush=True)
+                return v if v is not None and v > floor + 3 else None
+            for k in GATE_KNOBS: pts.append((k, at(k)))
+            try: out[model] = D.gate_curve(pts)
+            except ValueError as e: gt.die(f"{model}: {e}. Nada foi guardado. Confira se ninguem tocou ou pisou na pedaleira e tente de novo")
+            k0, v0 = out[model][len(out[model]) // 2]; again = at(k0)
+            if again is None or abs(again - v0) > GATE_SAME: gt.die(f"{model}: duas medidas iguais deram resultados diferentes. Nada foi guardado; tente de novo com a guitarra parada")
+    return out
+
+
 # ---------- busca de amp + ganho (sinal seco em loop continuo) ----------
 def character(x, sr):
     """Caracter da distorcao: crista curta (saturacao achata) e variacao de nivel (compressao). Em dB."""

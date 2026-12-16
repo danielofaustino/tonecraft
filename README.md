@@ -23,13 +23,14 @@ Os três primeiros acabam na mesma tela, a **Sala de timbre**.
 
 - **Criar um timbre a partir de uma música:** busque no YouTube ou use um arquivo, escolha o trecho do solo, e o ToneCraft
   separa a guitarra (Demucs), mede ganho, eco, reverb e equilíbrio de frequências, e monta um plano para a Ampero: amp da
-  Hotone ou um modelo **NAM A2**, caixa ou IR, EQ, delay, reverb e gate. Cada escolha vem com o motivo e uma confiança (0–1).
+  Hotone ou um modelo **NAM A2**, caixa ou IR, EQ, delay e reverb. Cada escolha vem com o motivo e uma confiança (0–1).
 - **Ouvir na pedaleira sem salvar**, ajustar nos knobs da tela e, só quando você pedir, salvar o patch (com backup antes
   e conferência depois).
 - **Editar os patches da pedaleira** (novo): abre, mostra o que muda em cada cena e salva só as diferenças, mantendo cenas, footswitches e MIDI.
 - **Sala de timbre** (novo): amp, caixa e pedais em tela cheia, como se você estivesse na frente da caixa.
+- **Dar acabamento** (novo): depois do clone, sugere gate, compressor, cortes e o que mais completa o timbre.
 - **Ajuste fino** (novo): diga o que falta no som e o ToneCraft gira os knobs medindo o resultado.
-- **Aproximar da gravação por reamp:** toca o seu sinal seco pela Ampero e escolhe caixa/IR, EQ e o NAM mais parecido.
+- **Aproximar da gravação por reamp:** você toca uns segundos na hora, o ToneCraft repete isso pela Ampero e escolhe caixa/IR, EQ e o NAM mais parecido.
 - **Gravar guitarra + backing + câmera** em sincronia e gerar o vídeo vertical (Reels, Shorts, TikTok).
 - **Pedaleira:** tela NAM (envia .nam A2 direto do Linux), IR e Sound Clone, os 300 patches, informações da unidade,
   backup completo e integração com o **TONE3000** para baixar NAM e IR.
@@ -72,6 +73,18 @@ Atalhos: `←` `→` troca de equipamento, `Espaço` liga/desliga, `A` e `B` com
 - **Favoritos:** a estrela de cada patch leva ele para o filtro Favoritos. Fica no computador (`config.json`) e vale para o slot.
 - Com a pedaleira desligada, os patches abrem pelo último backup completo e os ajustes ficam guardados no computador.
 
+## Dar acabamento
+
+![Dar acabamento](docs/img/acabamento.png)
+
+A gravação não mostra tudo: ninguém ouve um noise gate num solo. Depois do clone, este painel sugere o que um patch pronto costuma ter,
+com o motivo, o lugar na corrente e o DSP de cada item.
+
+- **Recomendados:** cortes de grave e agudo na caixa; noise gate quando há ganho; compressor leve no som limpo. **Opcionais:** reverb curto, boost de solo e o que depende de gosto.
+- São pontos de partida usuais, não medidas da música. Entram na outra versão (A ou B), e a atual fica como estava.
+- **O gate é medido na sua guitarra.** Uma calibração de uns 2 minutos (uma vez só) descobre em que ponto o gate fecha, e você toca 15 segundos para
+  o ToneCraft saber onde termina o ruído e começa o som. Se os dois estiverem perto demais, ele não põe o gate e diz por quê.
+
 ## Ajuste fino
 
 ![Ajuste fino](docs/img/ajuste.png)
@@ -82,6 +95,7 @@ corrente*, calcula o ajuste, mede de novo e fica com a melhor leitura.
 
 - O resultado vai para a outra versão (A ou B), e a atual fica como estava. **Nada é salvo na pedaleira.**
 - Mostra o que você pediu, o que conseguiu e quais knobs mudaram. Se a corrente não alcança o pedido, ele diz.
+- Para chegar mais perto da gravação, ele pede para você tocar na hora: 3 segundos parado e 12 tocando, só o som da guitarra.
 - Não mexe em microfone, delay, reverb, modulação nem wah.
 
 ## Outras telas
@@ -129,6 +143,7 @@ fino, e **abrir, editar e regravar um patch existente**. Passaram nos testes com
     ./guitarreel doctor                  # checks pedal, webcam, disk
     ./guitarreel track FILE_or_URL       # backing -> tracks/*.wav (use audio you have the right to use)
     ./guitarreel rec tracks/X.wav        # 8 pedal channels + backing + webcam
+    ./guitarreel play OUT_DIR            # guitar only, 3 s still + 12 s playing: what match/search/tune and the gate measure
     ./guitarreel render --layout crop    # or: blur, rot-cw, rot-ccw
     ./guitarreel stems                   # aligned wavs for Ardour; then: render --mix mix.wav
     ./guitarreel calibrate               # round-trip latency (cable FX SEND -> RETURN)
@@ -143,6 +158,8 @@ fino, e **abrir, editar e regravar um patch existente**. Passaram nos testes com
 
     ./guitartone tune tones/X/plan.json --goal brilho=-1 --goal corpo=1 --take takes/T   # fine tuning by words, measured in the chain
     ./guitartone tune tones/X/plan.json --ref --take takes/T                             # ... or towards the recording (--write updates the plan)
+
+    ./guitartone gate-cal                                    # once: where each noise gate closes (~2 min, edit buffer only, nothing saved)
 
     ./guitartone device                                      # Phase 0 checks: firmware, loaded NAM/IR, USB rate (docs/device.md)
     ./guitartone analyze FILE --strategy nam                 # NAM A2 model loaded on the pedal + cab/IR + Ampero FX
@@ -177,6 +194,7 @@ differs by more than 1.5 dB. Distance compares tonal balance only (100 Hz-6 kHz)
 | Tone room: live A/B, bypass, block changes | run on the pedal (2026-12-16): one knob or bypass about 0.7 s from the command line; returning to the original is exact. The owner played through it and reported it working |
 | Open, edit and rewrite an existing patch (`patch-open`, `apply --update`) | run on the pedal (2026-12-16) with a factory patch that uses scenes: copy to an empty slot, update of that copy, original byte-identical. Opening, live edits and saving a copy also done from the UI |
 | Fine tuning (`tune`) | one run on the pedal (2026-12-16): measurement noise 0.01, distance to the request cut from 4.0 to 2.0, stopped there because several knobs hit the allowed range |
+| Finishing suggestions, gate calibration (`gate-cal`), recording on the spot (`play`) | simulated pedal only (tests and UI); **not run on the real pedal yet** |
 
 It does **not** recover the exact effect chain: it estimates gain class, delay and reverb tail, and suggests amp (or a loaded NAM model) and cab.
 Modulation, wah and microphone are not estimated; cab/IR and EQ are matched by re-amping your own take.

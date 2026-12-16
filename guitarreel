@@ -625,6 +625,29 @@ def cmd_measure(a):
     print(json.dumps(m))
 
 
+def cmd_play(a):
+    """Grava so o sinal da pedaleira (sem camera) para medir um timbre: `still` s com as maos paradas e o resto tocando.
+    So troca a gravacao anterior se a nova servir."""
+    sys.path.insert(0, str(ROOT))
+    import dynamics
+    out = Path(a.out); tmp = out.with_name("." + out.name); shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("cancelado"))
+    p, total = None, a.still + a.seconds
+    try:
+        src, snk = ampero_nodes()
+        p = start_audio(tmp / "audio.f32", src, snk, node=f"guitarreel-play-{os.getpid()}", monitor=False); t0 = time.monotonic()
+        while (t := time.monotonic() - t0) < total:
+            if p.poll() is not None: die("a pedaleira parou de mandar som")
+            print(f"{100 * t / total:3.0f}%|#| [00:00<00:{total - t:02.0f}, tocando]", file=sys.stderr, flush=True); time.sleep(.2)
+        stop(p); p = None
+        if why := dynamics.unplayable(load(tmp)[int(a.still * RATE):, 6], RATE): die(why)
+        (tmp / "meta.json").write_text(json.dumps({"still_s": a.still, "rate": RATE, "channels": CH}))
+        shutil.rmtree(out, ignore_errors=True); tmp.rename(out)
+    finally:
+        stop(p); shutil.rmtree(tmp, ignore_errors=True)
+    print(out)
+
+
 def cmd_calibrate(a):
     """Mede ida+volta: cabo P10 de FX SEND -> FX RETURN e, na Ampero, Global > USB Audio > FX SND SOURCE = USB OUT 1/2."""
     import tempfile
@@ -669,6 +692,7 @@ def main():
     s.add_argument("--nudge", type=float, default=0, help="ms, >0 atrasa o video"); s.add_argument("--preview", action="store_true", help="30 s em baixa resolucao, rapido"); s.add_argument("--mix", help="wav mixado no Ardour (mesma linha do tempo dos stems)")
     s.set_defaults(f=cmd_render)
     s = sp.add_parser("measure", help="mede o DI de uma posicao da guitarra ativa"); s.add_argument("key"); s.add_argument("--seconds", type=float, default=10); s.set_defaults(f=cmd_measure)
+    s = sp.add_parser("play", help="grava voce tocando, so o som, para medir um timbre"); s.add_argument("out"); s.add_argument("--still", type=float, default=3); s.add_argument("--seconds", type=float, default=12); s.set_defaults(f=cmd_play)
     sp.add_parser("calibrate", help="mede latencia com cabo FX SEND->RETURN").set_defaults(f=cmd_calibrate)
     a = ap.parse_args(); a.f(a)
 

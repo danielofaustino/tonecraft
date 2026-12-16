@@ -167,8 +167,6 @@ k = np.arange(int(3 * sr)) / sr
 note = np.sin(2 * np.pi * 196 * k) * np.exp(-4 * k) * .5 + np.random.default_rng(2).normal(0, 10**(-60 / 20), len(k))
 d0, d1 = DY.decay_time(note, sr, 40), DY.decay_time(DY.simulate_gate(note, sr, thr), sr, 40)
 check(d1 >= .9 * d0, f"gate: nota que cai 40 dB em {d0:.2f} s continua {d1:.2f} s (encurta {100*(1-d1/d0):.0f}%, limite 10%)")
-check(DY.gate_plan("clean", None) is None and DY.gate_plan("drive", {"floor_db": fl, "play_db": pl, "take": "t"})["role"] == "GATE",
-      "gate so em crunch/drive")
 cp = DY.comp_plan("clean", 6.5, 3.0)
 check(cp and cp["role"] == "COMP" and DY.comp_plan("drive", 6.5, 3.0) is None and DY.comp_plan("clean", 11, 9) is None,
       f"compressor so em limpo comprimido (Sustain {cp and cp['knobs']['Sustain']})")
@@ -192,6 +190,83 @@ cabs = [{"category": "CAB", "model": "c1", "label": "c1", "db": [0.0] * len(R.GR
 mix = {1: {0.0: {"ltas": list(ref_l), "char": list(ref_c)}}, 2: {0.0: {"ltas": list(ref_l + .1), "char": list(ref_c + .2)}}}
 rk = R.rank_nams(ref_l, ref_c, mix, lambda s_: s_ == 1, cabs)
 check(rk[0]["slot"] == 2 and rk[0].get("preferred_amp_only"), "empate: prefere NAM so de amp (IR corrige o resto)")
+
+# ---------- acabamento: sugestoes depois de clonar ----------
+from types import SimpleNamespace as NS
+cat = gt.catalog(); CAL = {m: [[5, -95], [25, -80], [50, -62], [75, -45]] for m in ("Smooth Gate", "AI Gate")}; NZ = {"floor_db": -82.0, "play_db": -30.0, "take": "t"}
+B = lambda c, m, **k: {"category": c, "model": m, "knobs": [{"index": i, "name": "", "value": v} for i, v in k.pop("knobs", {}).items()], **k}
+base = [B("AMP", "Marshell 45"), B("CAB", "UK Green 4x12"), B("EQ", "Graphic EQ"), B("DLY", "Digital Delay S")]
+sug = lambda g, bl=base, nz=NZ, cal=CAL, **a: DY.suggest({"gain": g, **a}, bl, cat, nz, cal)
+grp = lambda s, g: [i["key"] for i in s if i["group"] == g]
+s = {g: sug(g) for g in ("clean", "crunch", "drive")}
+check(grp(s["clean"], "rec") == ["cuts", "comp"] and "gate" in grp(s["clean"], "opt"), "limpo: cortes e compressor recomendados, gate opcional")
+check(grp(s["crunch"], "rec") == ["cuts", "gate"] and "comp" in grp(s["crunch"], "opt"), "crunch: cortes e gate recomendados, compressor opcional")
+check(grp(s["drive"], "rec") == ["cuts", "gate"] and "comp" not in [i["key"] for i in s["drive"]], "drive: gate e cortes, sem compressor")
+check(all(i["what"] and i["why"] and i["place"] and i["dsp"] is not None for x in s.values() for i in x), "todo item explica o que faz, por que, onde fica e quanto gasta")
+full = [B("DYN", "Fast Gate"), B("DYN", "Squeezer"), *base[:1], B("CAB", "UK Green 4x12", knobs={3: 80.0, 4: 8000.0}), B("DYN", "Pristine Boost"), B("RVB", "Small Plate")]
+check(sug("crunch", full) == [], "o que a corrente ja tem nao e sugerido")
+check([i["set"]["knobs"] for i in sug("drive", [B("NAM", "NAM Slot 1"), B("IR", "User IR 4", knobs={5: 80.0})]) if i["key"] == "cuts"] == [{"6": ["High Cut", 8000.0]}], "IR com um corte ja feito: so mexe no que esta aberto")
+check("cuts" not in [i["key"] for i in sug("drive", [B("NAM", "NAM Slot 1")])], "NAM sem caixa na corrente: nao sugere cortes")
+need = lambda s: next(i["need"] for i in s if i["key"] == "gate")
+check(need(sug("drive", cal={})) == "cal" and need(sug("drive", nz=None)) == "take" and need(sug("drive")) is None, "gate: pede calibrar, depois pede tocar, depois libera")
+check(need(sug("drive", nz={"floor_db": -55.0, "play_db": -30.0, "take": "t"})) == "noisy", "ruido a 25 dB do toque: gate recusado")
+k, lv = DY.gate_knob("AI Gate", -82.0, -30.0, CAL["AI Gate"])
+check(-79 <= lv <= -60, f"limiar acima do ruido e 30 dB abaixo do toque (knob {k:g}, fecha em {lv} dBFS)")
+new, done, left = DY.finish({"gain": "crunch"}, base, cat, ["gate", "comp", "cuts", "boost", "reverb"], NZ, CAL)
+check([b["model"] for b in new] == ["Smooth Gate", "Comprosso", "Marshell 45", "UK Green 4x12", "Graphic EQ", "Micro Boost", "Digital Delay S", "Small Plate"] and not left, "todos juntos: cada um no seu lugar")
+check(new[5].get("off") is True and len(base) == 4 and not base[1]["knobs"], "boost entra desligado e a corrente original nao muda")
+check(sorted((k["name"], k["value"]) for k in new[3]["knobs"]) == [("Hi Cut", 8000.0), ("Low Cut", 80.0)], "cortes entram nos knobs da caixa, sem bloco novo")
+nam = [B("NAM", "NAM Slot 1"), B("DRV", "Green Drive"), B("DLY", "Digital Delay S"), B("RVB", "Small Plate"), B("CAB", "UK Green 4x12"), B("EQ", "Graphic EQ")]
+new, done, left = DY.finish({"gain": "crunch"}, nam, cat, ["comp", "boost", "gate", "cuts"], NZ, CAL)
+check(done == ["cuts", "gate", "comp"] and [x[0] for x in left] == ["Boost para solo"] and "DSP" in left[0][1], f"DSP em 93%: entram por prioridade e diz o que ficou de fora ({left})")
+new, done, left = DY.finish({"gain": "drive"}, base + [B("EQ", "Guitar EQ 1")] * 8, cat, ["cuts", "gate"], NZ, CAL)
+check(done == ["cuts"] and "12 blocos" in left[0][1], "12 blocos em uso: so os cortes entram")
+cp = next(i for i in sug("clean", crest_db=6.5, level_spread_db=3.0) if i["key"] == "comp")
+check(cp["block"]["model"] == "Blue Sustainer" and cp["block"]["knobs"][0]["value"] == 60.0, "gravacao limpa comprimida: Sustain calculado dela")
+pl = gt.build_plan("t", {"gain": "clean", "gain_score": 0, "gain_confidence": 1, "crest_db": 6.5, "level_spread_db": 3.0, "active_seconds": 40, "delay_ms": None, "noise": NZ})
+check(not [b for b in pl["blocks"] if b["category"] == "DYN"] and not pl.get("avisos"), "clonar nao poe gate nem compressor sozinho")
+
+# ---------- calibracao do gate, com um gate de mentira ----------
+sr = 48000; ramp = DY.sweep(sr)
+def fake(th, shift=0, hiss=1e-5):      # gate ideal de limiar conhecido (RMS), captura a partir de qualquer ponto
+    e = np.repeat(DY.frame_db(ramp, sr, 5), sr // 200)[:len(ramp)]; y = np.where(e > th, ramp, 0) if th is not None else ramp
+    return np.roll(y * 3, shift) + np.random.default_rng(3).normal(0, hiss, len(ramp))
+err = [abs(DY.close_level(fake(th, sh), sr) - th) for th in (-35, -50, -65, -80) for sh in (0, 70000, 200000)]
+check(max(err) < 1.5, f"calibracao acha o limiar com erro de ate {max(err):.1f} dB (limite 1.5), comece a captura onde comecar")
+check(DY.close_level(fake(-10), sr, top_ref=DY.sweep_top(fake(None))) is None, "gate que nem abriu nao vira medida")
+def raises(f):
+    try: f()
+    except (ValueError, SystemExit): return True
+    return False
+check(raises(lambda: DY.gate_curve([(5, -60), (25, -60), (50, -59)])) and raises(lambda: DY.gate_curve([(5, None), (25, -70), (50, -60)])), "limiar que nao acompanha o knob: nada e guardado")
+import contextlib
+class FakeRig:                          # troca so o que fala com a pedaleira
+    def __init__(self, *_): self.th, self.on, self.i, self.drift = 30, False, 0, 0
+    @contextlib.contextmanager
+    def session(self): yield self
+    @contextlib.contextmanager
+    def playing(self, x): yield None, None
+    def power(self, s): self.on = bool(s)
+    def set_model(self, *a): self.idx = next(p.index for p in cat.find("DYN", a[2]).params if p.name == "Threshold")
+    def cmd(self, *a): self.th = float(a[3]) if a[2] == self.idx else self.th
+    def grab(self, *a): self.i += 1; return fake(-95 + self.th * .9 + self.drift * self.i if self.on else None, 1000 * self.i)
+keep = R.Rig; R.Rig = FakeRig
+with contextlib.redirect_stderr(None):
+    cal = R.measure_gates(gt, None, ["AI Gate", "Smooth Gate"])
+    class Drift(FakeRig):
+        def __init__(self, *_): super().__init__(); self.drift = 1.5
+    R.Rig = Drift; bad = raises(lambda: R.measure_gates(gt, None, ["AI Gate"]))
+R.Rig = keep
+worst = max(abs(v - (-95 + k * .9)) for c in cal.values() for k, v in c)
+check(set(cal) == {"AI Gate", "Smooth Gate"} and worst < 1.5, f"curva guardada bate com o gate simulado (pior erro {worst:.1f} dB): {cal['AI Gate']}")
+check(bad, "segunda medida diferente: nada e guardado")
+with tempfile.TemporaryDirectory() as td:
+    def rec(name, play, rest, at):
+        n = np.random.default_rng(5).normal(0, 1, 48000 * 15); n[:48000 * 3] *= 10**(rest / 20); n[48000 * 3:] *= 10**(play / 20)
+        x = np.zeros((len(n), 10), "<f4"); x[:, 6] = n; d = Path(td) / name; d.mkdir(); x.tofile(d / "audio.f32"); import os; os.utime(d / "audio.f32", (at, at)); return d / "audio.f32"
+    a_, b_ = rec("take", -28, -80, 100), rec("toque", -90, -90, 200)
+    got = DY.newest_dry([a_, b_])
+    check(got["take"] == "take" and abs(got["floor_db"] + 80) < 1 and abs(got["play_db"] + 28) < 1, f"ruido e toque medidos, pulando a gravacao em que ninguem tocou ({got})")
 
 # ---------- nivel e calibracao dos NAM (2026-12-04) ----------
 import json as _j

@@ -341,7 +341,8 @@ def library():
     ls = lambda p, g: sorted((x for x in p.glob(g)), key=lambda x: x.stat().st_mtime, reverse=True) if p.exists() else []
     tones = []
     for p in ls(gr.ROOT / "tones", "*/plan.json"):
-        tones.append({"name": p.parent.name, "plan": json.loads(p.read_text()), "at": int(p.stat().st_mtime)})
+        mine = p.parent / "toque" / "audio.f32"
+        tones.append({"name": p.parent.name, "plan": json.loads(p.read_text()), "at": int(p.stat().st_mtime), **({"played": int(mine.stat().st_mtime)} if mine.exists() else {})})
     blank = []
     for p in ls(gr.ROOT / "backups", "*/resumo.json")[:1]:
         used = {x.name.rsplit("-", 2)[0] for x in (gr.ROOT / "backups").glob("A*-*.bin")}     # ja recebeu tentativa de gravacao
@@ -458,6 +459,42 @@ def save_plan(tone, blocks, bpm=None):
     if bpm is not None: plan["bpm"] = num(bpm, 30, 300, "BPM")
     pedal.save_json(p, plan)
     return p
+
+
+# ---------- acabamento e o take gravado na hora ----------
+def take_of(b):
+    """Pasta com a guitarra seca: um take, ou "toque" = o que a pessoa tocou para este timbre."""
+    if b.get("take") != "toque": return safe(gr.TAKES, b.get("take"))
+    p = safe(gr.ROOT / "tones", b.get("tone")) / "toque"
+    if not (p / "audio.f32").exists(): raise Fail("grave você tocando primeiro")
+    return p
+
+
+_DRY = {}
+
+
+def my_noise():
+    """Ruido e nivel da guitarra na gravacao mais recente em que alguem tocou (ler um take longo demora: guarda ate algo mudar)."""
+    import dynamics
+    fs = [f for g in (gr.TAKES.glob("*/audio.f32"), (gr.ROOT / "tones").glob("*/toque/audio.f32")) for f in g]
+    key = sorted((str(f), f.stat().st_mtime_ns) for f in fs)
+    if _DRY.get("key") != key: _DRY.update(v=dynamics.newest_dry(fs), key=key)
+    return _DRY["v"]
+
+
+def finishing(tone, blocks, add=None):
+    """Sugestoes para esta corrente; com `add`, a corrente com os itens pedidos e as sugestoes que sobram. Nao grava nada."""
+    import dynamics, pedal
+    from ampero2.catalog import Catalog
+    plan = json.loads((safe(gr.ROOT / "tones", tone) / "plan.json").read_text()); a = plan.get("analysis")
+    if not a: raise Fail("so ha sugestoes para timbres clonados")
+    if not isinstance(blocks, list) or len(blocks) > 12 or not all(isinstance(b, dict) and isinstance(b.get("knobs"), list) for b in blocks): raise Fail("corrente invalida")
+    cat, noise, out = Catalog.load(), my_noise(), {}
+    if add is not None:
+        if not isinstance(add, list) or not set(add) <= set(dynamics.PRIORITY): raise Fail("item invalido")
+        blocks, done, left = dynamics.finish(a, blocks, cat, add, noise); out = {"blocks": blocks, "done": done, "left": left}
+    items = [{k: v for k, v in i.items() if k not in ("block", "set", "at")} for i in dynamics.suggest(a, blocks, cat, noise)]
+    return {**out, "items": items, "noise": noise, "cal": pedal.local().get("gate_cal_at")}
 
 
 # ---------- configuracao ----------
@@ -655,10 +692,10 @@ def api(path, b):
         if b.get("target"):
             if b["target"] not in guitars.TARGETS: raise Fail("captador da gravacao invalido")
             cmd += [f"--target={b['target']}"]
-        job("Analisando o timbre", cmd, lambda o: {"tone": Path(re.search(r"plano: (.+)/plan\.json", o).group(1)).name, "log": o.strip()[-2000:]})
+        job("Analisando o timbre", cmd, lambda o: {"cloned": True, "tone": Path(re.search(r"plano: (.+)/plan\.json", o).group(1)).name, "log": o.strip()[-2000:]})
     elif path == "tone/search":
         d = safe(gr.ROOT / "tones", b.get("tone"))
-        cmd = [ROOT / "guitartone", "search", d / "plan.json", "--take", safe(gr.TAKES, b.get("take"))]
+        cmd = [ROOT / "guitartone", "search", d / "plan.json", "--take", take_of(b)]
         for a in (b.get("amps") or [])[:4]:
             if str(a).strip(): cmd += [f"--amp={str(a).strip()[:60]}"]
         job("Procurando amp e ganho por reamp (~4 min)", cmd, lambda o: {"tone": d.name, "log": o.strip()[-2500:]}, soft=True)
@@ -667,16 +704,24 @@ def api(path, b):
         goals = {k: num(v, -3, 3, k) for k, v in (b.get("goals") if isinstance(b.get("goals"), dict) else {}).items() if k in fino.GOALS}
         ref = b.get("ref") is True; goals = {} if ref else {k: v for k, v in goals.items() if v}
         if not ref and not goals: raise Fail("escolha o que mudar no som")
-        take = safe(gr.TAKES, b["take"]) if b.get("take") else None
-        if ref and not take: raise Fail("para comparar com a gravação, escolha um take seu")
+        take = take_of(b) if b.get("take") else None
+        if ref and not take: raise Fail("para comparar com a gravação, grave você tocando")
         p = save_plan(b.get("tone"), b.get("blocks"), b.get("bpm"))
         cmd = [ROOT / "guitartone", "tune", p, *([f"--take={take}"] if take else []), *(["--ref"] if ref else [f"--goal={k}={v:g}" for k, v in goals.items()])]
         job("Ajuste fino: medindo os knobs (~2 min)", cmd, lambda o, t=b.get("tone"), c=b.get("version"): {"tune": {**json.loads(o.strip().splitlines()[-1]), "tone": t, "version": c}}, soft=True)
+    elif path == "tone/finish": return finishing(b.get("tone"), b.get("blocks"), b.get("add"))
+    elif path == "tone/play":
+        d = safe(gr.ROOT / "tones", b.get("tone"))
+        if not plugged(): raise Fail("ligue a pedaleira para gravar você tocando")
+        job("Gravando você tocando", [ROOT / "guitarreel", "play", d / "toque"], lambda o: {"played": d.name}, quiet=False)      # o medidor continua ligado
+    elif path == "tone/gatecal":
+        if not plugged(): raise Fail("ligue a pedaleira para calibrar o gate")
+        job("Calibrando o noise gate (~2 min)", [ROOT / "guitartone", "gate-cal"], lambda o: {"gatecal": True}, soft=True)
     elif path == "tone/cabs": job("Medindo caixas e IRs", [ROOT / "guitartone", "cabs"], soft=True)
     elif path == "tone/match":
         if b.get("prefer") not in ("auto", "cab", "ir"): raise Fail("preferencia invalida")
         d = safe(gr.ROOT / "tones", b.get("tone"))
-        job("Ajustando caixa e EQ por reamp (~2 min)", [ROOT / "guitartone", "match", d / "plan.json", "--take", safe(gr.TAKES, b.get("take")), f"--prefer={b['prefer']}"],
+        job("Ajustando caixa e EQ por reamp (~2 min)", [ROOT / "guitartone", "match", d / "plan.json", "--take", take_of(b), f"--prefer={b['prefer']}"],
             lambda o: {"tone": d.name, "log": o.strip()[-2500:]}, soft=True)
     elif path == "guitar/save":
         d = guitars.load(); i = b.get("index")

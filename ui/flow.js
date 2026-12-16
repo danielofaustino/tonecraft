@@ -200,7 +200,7 @@ function saveBox() {
 }
 /* erro de uma tarefa: se o dialogo de gravar esta aberto, a explicacao aparece nele */
 function jobfail(m) {
-  pend0 = null; flow(); if (!saving) return false; const full = /(A\d+-\d) tem conteudo/.exec(m); saving.d.locked = false; saving.err.hidden = false;
+  pend0 = null; if (playFail(m)) return true; flow(); if (!saving) return false; const full = /(A\d+-\d) tem conteudo/.exec(m); saving.d.locked = false; saving.err.hidden = false;
   saving.err.textContent = full ? `O ${full[1]} não está vazio. Escolha outro slot, ou "Por cima de outro patch" se quiser apagar o que está lá.` : m.replace(/^erro: /, ''); if (!S.audition) saving.err.textContent += ' Seus ajustes estão guardados; "Ouvir na pedaleira" volta ao vivo.'; saving.upd(); say(''); return true;
 }
 function applied(r) {
@@ -217,10 +217,13 @@ function landed(o) {
   if (o.track) { if (songFor === 'rec' && songDlg) { useSong(o.track); say('Backing pronto.') } else if (here === 'clonar') { useSong(o.track); say('Música baixada. Agora escolha o trecho.') } else say(`${plain(o.track)} foi baixada. Está em Clonar de um vídeo.`); return true }
   if (o.opened) { opened(o.opened); return true }
   if (o.applied) { applied(o.applied); return true }
+  if (o.played) { if (playing?.tone === o.played) { say(''); playing.done('toque') } else say('Gravado.'); return true }
+  if (o.gatecal) { say('Gate calibrado. Agora ele pode entrar em qualquer timbre.'); return true }
   if (o.tone) {
     const t = toneBy(o.tone); if (!t) return false;
-    if (edTone === o.tone && ed) { other(t.plan.blocks, 'Resultado pronto'); if (here === 'clonar') tab('sala'); songPanel(true) }
-    else { delete localStorage['tc.ab.' + o.tone]; if (here === 'clonar') { ed = null; edTone = null; setTone(o.tone); $('rsong').hidden = false; tab('sala'); say(pstat.on ? 'Timbre montado. Clique em "Ouvir na pedaleira" e ajuste.' : 'Timbre montado. Ligue a pedaleira para ouvir.') } else say(`${toneName(o.tone)} está pronto em "Meus timbres".`) }
+    if (o.cloned && (edTone !== o.tone || !ed)) try { localStorage['tc.fin'] = o.tone } catch {}        // o acabamento abre sozinho na primeira vez que o clone aparece
+    if (edTone === o.tone && ed) { other(t.plan.blocks, 'Resultado pronto'); if (here === 'clonar') tab('sala'); if (o.cloned) finPanel(true); else songPanel(true) }
+    else { delete localStorage['tc.ab.' + o.tone]; if (here === 'clonar') { ed = null; edTone = null; setTone(o.tone); tab('sala'); say(pstat.on ? 'Timbre montado. Clique em "Ouvir na pedaleira" e ajuste.' : 'Timbre montado. Ligue a pedaleira para ouvir.') } else say(`${toneName(o.tone)} está pronto em "Meus timbres".`) }
     return true;
   }
   return false;

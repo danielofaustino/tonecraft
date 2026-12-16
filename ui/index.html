@@ -227,13 +227,13 @@
     <div class="rrow" id="rrow"></div>
     <div class="rnear" id="rnear" hidden><button class="go" id="rprev" aria-label="Equipamento anterior">‹</button><div class="hero" id="rhero"></div><button class="go" id="rnext" aria-label="Próximo equipamento">›</button><div class="rinfo glass" id="rinfo"></div></div>
     <div class="rinfo rtune glass" id="rtune" role="dialog" aria-label="Ajuste fino" hidden></div>
+    <div class="rinfo rtune glass" id="rfin" role="dialog" aria-label="Dar acabamento" hidden></div>
     <div class="rinfo rtune glass" id="rsong" role="dialog" aria-label="O que veio da gravação" hidden>
       <div class="row"><h2>Da gravação</h2><span style="flex:1"></span><button id="songx">Fechar</button></div>
       <audio id="refau" controls preload="none"></audio>
       <div id="plan"></div>
       <div><h3>Aproximar da gravação</h3>
-        <p class="hint">Toca o seu sinal seco pela Ampero, compara com a guitarra da música e escolhe. Use um take em que você toca algo parecido.</p></div>
-      <label for="mtake" class="hint">Take com a sua guitarra</label><select id="mtake"></select>
+        <p class="hint">Você toca algo parecido por alguns segundos; o ToneCraft repete isso pela Ampero, compara com a guitarra da música e escolhe.</p></div>
       <button class="pri" id="search">Procurar amp, ganho, caixa e EQ (~4 min)</button>
       <label for="samps" class="hint">Amps que não podem faltar no teste (opcional)</label><input type="text" id="samps" placeholder="Marshall JCM800, Fender Deluxe">
       <button id="match">Só caixa e EQ (~2 min)</button>
@@ -315,7 +315,7 @@ const nice=x=>{const t=/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/.exec(x);return t?`tak
 function fill(sel,items,keep,extra){const v=keep??sel.value;sel.replaceChildren(...(extra?[el('option',{value:'',textContent:extra})]:[]),...items.map(x=>el('option',{value:x,textContent:nice(x)})));if([...sel.options].some(o=>o.value===v))sel.value=v}
 let asked=null;
 async function refresh(pick={}){await flush();let p;asked=post('library');do{p=asked;lib=await p}while(p!==asked);      /* duas leituras juntas: vale a mais nova */
-  fill($('track'),lib.tracks,pick.track,'Sem backing (ao vivo)');fill($('take'),lib.takes,pick.take);fill($('mtake'),lib.takes,pick.take);guitarUI();
+  fill($('track'),lib.tracks,pick.track,'Sem backing (ao vivo)');fill($('take'),lib.takes,pick.take);guitarUI();
   $('outs').replaceChildren(...lib.outs.map(o=>el('div',{className:'item track'},el('b',{textContent:o}),el('div',{className:'row'},el('button',{textContent:'Assistir',onclick:()=>play(o)}),el('button',{textContent:'Baixar',onclick(){location.href=`/media/out/${o}?dl=1`}})))));
   $('rtl').textContent=lib.config.rtl_ms||'não calibrado, 0';flow();if(!$('final').hidden)loadWave()}
 
@@ -376,7 +376,7 @@ es.onmessage=async e=>{if(!READY)return;S={...S,...JSON.parse(e.data)};meter(S.l
   const r=S.rec,run=r!=='idle';$('count').hidden=r!=='countdown';$('count').textContent=S.value;$('badge').hidden=r!=='recording';$('badge').textContent='REC '+(typeof S.value==='number'?mmss(S.value):'');
   $('badge').title=typeof S.value==='string'?S.value:'';
   $('rec').textContent={idle:'Gravar',preparing:'Preparando…',countdown:'Cancelar',recording:'Parar',finishing:'Salvando…'}[r]||r;$('rec').className=run?'stop':'';$('rec').disabled=r==='preparing'||r==='finishing'||!!S.job;
-  for(const b of['prev','render','stems','cal','analyze','cabs','match','search','rlisten','pnow'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs||!lib.takes.length){$('match').disabled=true;$('search').disabled=true}
+  for(const b of['prev','render','stems','cal','analyze','cabs','match','search','rlisten','pnow'])$(b).disabled=run||!!S.job;for(const b of document.querySelectorAll('.gm'))b.disabled=run||!!S.job;if(!lib.cabs||!S.pedal){$('match').disabled=true;$('search').disabled=true}
   $('cancel').hidden=!(S.job&&S.cancellable);$('paused').hidden=!S.paused;if(S.job)$('msgt').textContent=S.job+(S.progress?': '+S.progress:'…');
   if(S.rev!==rev){const first=rev<0;rev=S.rev;
     const fresh=seenJid!==null&&S.jid!==seenJid;seenJid=S.jid;const J=fresh||S.job?S:{};      /* cada resultado e tratado uma vez */
@@ -430,7 +430,8 @@ function mres(m){$('mres').replaceChildren();if(!m)return;const n={cab:'Melhor c
   $('mres').append(el('table',{},el('tr',{},...['','Modelo','Distância medida'].map(h=>el('th',{textContent:h}))),...['antes','cab','ir'].filter(k=>m.real[k]).map(k=>el('tr',{},el('td',{textContent:n[k]}),el('td',{textContent:m.real[k].label}),el('td',{textContent:m.real[k].measured.toFixed(1)+' dB'})))),
   el('p',{className:'hint',textContent:(m.tie?'Caixa e IR empatam. ':'')+`Menor é mais parecido. A própria gravação varia ${m.repeatability.toFixed(1)} dB entre as metades, então diferenças menores que isso não significam nada. Compara só o equilíbrio de frequências, de 100 Hz a 6 kHz.`}))}
 /* tarefas que assumem a pedaleira: o segundo clique confirma */
-for(const[b,f]of[['cabs',()=>go('tone/cabs')],['match',()=>go('tone/match',{tone:edTone,take:$('mtake').value,prefer:$('mpref').value})],['search',()=>go('tone/search',{tone:edTone,take:$('mtake').value,amps:$('samps').value.split(',')})]]){let h,t;
+for(const[b,m,f]of[['match',2,take=>go('tone/match',{tone:edTone,take,prefer:$('mpref').value})],['search',4,take=>go('tone/search',{tone:edTone,take,amps:$('samps').value.split(',')})]])$(b).onclick=async()=>{await flush();playBox(`Depois a pedaleira fica muda por uns ${m} minutos enquanto mede.`,f)};
+for(const[b,f]of[['cabs',()=>go('tone/cabs')]]){let h,t;
   $(b).onclick=async()=>{clearTimeout(h);if($(b).dataset.arm){delete $(b).dataset.arm;$(b).textContent=t;await flush();return f()}t=$(b).textContent;$(b).dataset.arm=1;$(b).textContent='Vai assumir a pedaleira. Clique de novo';h=setTimeout(()=>{delete $(b).dataset.arm;$(b).textContent=t},6000)}}
 
 /* guitarra */

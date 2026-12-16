@@ -106,6 +106,34 @@ with tempfile.TemporaryDirectory() as td:
         check(len(ui.gr.cfg()["fav_patches"]) == 41, "varios cliques ao mesmo tempo: nenhum se perde")
     finally: ui.gr.CONFIG = cfg
 
+# ---------- acabamento e voce tocando na hora ----------
+import numpy as np, dynamics
+rng = np.random.default_rng(1); play = lambda s, lvl: rng.normal(0, 10**(lvl / 20), int(48000 * s)); why = dynamics.unplayable
+check(why(play(12, -28)) is None, "12 s tocando: serve")
+check("quase não" in why(play(12, -80)) and "menos de 4" in why(np.r_[play(2, -28), np.zeros(48000 * 10)]) and "parou" in why(play(2, -28)), "muda, curta ou interrompida: recusa e diz por que")
+check("estourou" in why(np.clip(play(12, 0) * 3, -1, 1)), "estourada: recusa e diz o que baixar")
+with tempfile.TemporaryDirectory() as td:
+    keep = ui.gr.ROOT, ui.gr.TAKES, pedal.LOCAL; ui.gr.ROOT, ui.gr.TAKES, pedal.LOCAL = Path(td), Path(td) / "takes", Path(td) / "pedal.json"
+    try:
+        blocks = [{"slot": 0, "category": "AMP", "model": "Marshell 45", "knobs": []}, {"slot": 1, "category": "CAB", "model": "UK Green 4x12", "knobs": []}]
+        for n, extra in (("Clone", {"analysis": {"gain": "crunch"}}), ("Do_zero", {})):
+            d = Path(td) / "tones" / n; d.mkdir(parents=True); (d / "plan.json").write_text(json.dumps({"name": n, "blocks": blocks, **extra}))
+        was = (Path(td) / "tones/Clone/plan.json").read_text(); ask = lambda tone="Clone", **k: ui.api("tone/finish", {"tone": tone, "blocks": blocks, **k})
+        gate = lambda r: next(i for i in r["items"] if i["key"] == "gate")
+        check(gate(ask())["need"] == "cal", "sem calibrar: o gate pede a calibracao")
+        pedal.LOCAL.write_text(json.dumps({"gate_cal": {"Smooth Gate": [[5, -95], [25, -80], [50, -62]]}, "gate_cal_at": "2026-12-16"}))
+        check(gate(ask())["need"] == "take", "calibrado, mas ninguem tocou: pede para tocar")
+        check(raises(lambda: ui.take_of({"tone": "Clone", "take": "toque"})) and raises(lambda: ui.take_of({"tone": "../x", "take": "toque"})), "medir sem ter tocado, ou com nome invalido: recusa")
+        x = np.zeros((48000 * 15, 10), "<f4"); x[:, 6] = np.r_[play(3, -80), play(12, -28)]; d = Path(td) / "tones/Clone/toque"; d.mkdir(); x.tofile(d / "audio.f32")
+        check(ui.take_of({"tone": "Clone", "take": "toque"}) == d.resolve() and gate(ask())["need"] is None, "depois de tocar: a medida usa essa gravacao e o gate e liberado")
+        r = ask(add=["cuts", "gate"])
+        check(r["done"] == ["cuts", "gate"] and r["blocks"][0]["model"] == "Smooth Gate" and not {"cuts", "gate"} & {i["key"] for i in r["items"]}, "adicionar devolve a corrente nova e o que ainda falta")
+        check((Path(td) / "tones/Clone/plan.json").read_text() == was, "sugerir e adicionar nao gravam nada")
+        check(raises(lambda: ask("Do_zero")) and raises(lambda: ask(add=["limiter"])) and raises(lambda: ui.api("tone/finish", {"tone": "Clone", "blocks": "x"})), "timbre que nao e clone, item ou corrente invalidos: recusa")
+        on, ui.plugged = ui.plugged, lambda: False
+        check(raises(lambda: ui.api("tone/play", {"tone": "Clone"})) and raises(lambda: ui.api("tone/gatecal", {})), "pedaleira desligada: nao grava nem calibra"); ui.plugged = on
+    finally: ui.gr.ROOT, ui.gr.TAKES, pedal.LOCAL = keep
+
 # ---------- nomes globais da tela ----------
 # os arquivos de ui/ dividem o mesmo espaco de nomes: uma funcao repetida apaga a outra sem avisar (2026-12-16: a Sala apagou a camera e as ondas)
 import re
