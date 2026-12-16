@@ -18,6 +18,7 @@ Earlier history is in the git log.
 
 ### Fixed
 
+- The live camera and the guitar and backing waveforms are drawn again. The tone room had replaced both drawing functions with its own of the same name.
 - Saving a patch no longer stores the expression pedal position as its volume.
 - Scenes: the app now knows which scenes follow scene 1 and which keep their own value, and says so before saving.
 - YouTube search and download work again after the project folder is moved.

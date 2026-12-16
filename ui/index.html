@@ -327,9 +327,10 @@ async function cam(){const on=()=>document.body.classList.contains('stage-on');f
   for(;;){let h;while(!(h=/Content-Length: (\d+)\r\n\r\n/.exec(new TextDecoder('latin1').decode(buf.subarray(0,200)))))await more();
     const a=h.index+h[0].length,z=a+ +h[1];while(buf.length<z)await more();
     const jpg=buf.slice(a,z);buf=buf.slice(z+2);
-    try{const b=await createImageBitmap(new Blob([jpg],{type:'image/jpeg'}));paint(b);b.close()}catch{}}
-  }catch{}await new Promise(r=>setTimeout(r,1500))}}
-function paint(b){const c=$('cam');if(c.width!==b.width||c.height!==b.height){c.width=b.width;c.height=b.height}c.getContext('2d').drawImage(b,0,0);window.frames_=(window.frames_||0)+1;
+    let b;try{b=await createImageBitmap(new Blob([jpg],{type:'image/jpeg'}))}catch{continue}      // quadro cortado: espera o proximo
+    paintCam(b);b.close()}
+  }catch(e){if(e)console.error('camera',e)}await new Promise(r=>setTimeout(r,1500))}}
+function paintCam(b){const c=$('cam');if(c.width!==b.width||c.height!==b.height){c.width=b.width;c.height=b.height}c.getContext('2d').drawImage(b,0,0);window.frames_=(window.frames_||0)+1;
   if($('stage').classList.contains('blur')){const g=$('bg'),w=b.height*9/16;g.getContext('2d').drawImage(b,(b.width-w)/2,0,w,b.height,0,0,g.width,g.height)}}
 function look(){const s=$('stage'),r=s.classList.contains('result');s.className=$('layout').value+(r?' result':'');$('cam').style.objectPosition=`${$('cropx').value*100}% 50%`;$('cropx').disabled=$('layout').value!=='crop';$('ttl').textContent=$('title').value;$('safe').hidden=!$('showsafe').checked;
   localStorage.gr=JSON.stringify({layout:$('layout').value,cropx:$('cropx').value})}
@@ -388,8 +389,8 @@ es.onmessage=async e=>{if(!READY)return;S={...S,...JSON.parse(e.data)};meter(S.l
 es.onerror=()=>es.readyState===2?setTimeout(()=>location.reload(),2000):say('Sem conexão com o ToneCraft. O servidor ainda está rodando?',1);
 
 /* finalizar */
-async function loadWave(){const t=$('take').value;$('notake').hidden=!!t;for(const x of $('final').children)if(x.id!=='notake'&&x.id!=='clipw')x.classList.toggle('gone',!t);if(wv?.t!==t)mixstop();if(!t){wv=null;draw();return}if(wv?.t===t){draw();return}try{wv=await post('wave',{take:t});wv.t=t;for(const i of['st','en'])$(i).max=wv.seconds;$('st').value=wv.start;$('en').value=wv.seconds;lab('st');lab('en');draw();$('clipw').hidden=!(wv.clip>.01);$('clipw').textContent=`A guitarra deste take estourou na gravação (${wv.clip.toFixed(1)}% do tempo). Baixar o volume equilibra a mixagem, mas não tira essa distorção. Para os próximos, na Ampero: Global › USB Audio › REC LEVEL 1/2, comece em -12 dB até o medidor ficar abaixo de -6 dB.`}catch(e){say(e.message,1)}}
-function draw(){const c=$('wave'),x=c.getContext('2d'),W=c.width,H=c.height;x.clearRect(0,0,W,H);if(!wv)return;const n=wv.guitar.length;
+async function loadWave(){const t=$('take').value;$('notake').hidden=!!t;for(const x of $('final').children)if(x.id!=='notake'&&x.id!=='clipw')x.classList.toggle('gone',!t);if(wv?.t!==t)mixstop();if(!t){wv=null;drawWave();return}if(wv?.t===t){drawWave();return}try{wv=await post('wave',{take:t});wv.t=t;for(const i of['st','en'])$(i).max=wv.seconds;$('st').value=wv.start;$('en').value=wv.seconds;lab('st');lab('en');drawWave();$('clipw').hidden=!(wv.clip>.01);$('clipw').textContent=`A guitarra deste take estourou na gravação (${wv.clip.toFixed(1)}% do tempo). Baixar o volume equilibra a mixagem, mas não tira essa distorção. Para os próximos, na Ampero: Global › USB Audio › REC LEVEL 1/2, comece em -12 dB até o medidor ficar abaixo de -6 dB.`}catch(e){say(e.message,1)}}
+function drawWave(){const c=$('wave'),x=c.getContext('2d'),W=c.width,H=c.height;x.clearRect(0,0,W,H);if(!wv)return;const n=wv.guitar.length;
   const row=(a,y,col)=>{x.fillStyle=col;a.forEach((v,i)=>{const h=Math.max(1,v**.6*H/2*.95);x.fillRect(i*W/n,y-h/2,Math.max(1,W/n-.4),h)})};
   row(wv.guitar,H*.25,'#f2a541');row(wv.backing,H*.75,'#6b7683');x.fillStyle='rgb(16 18 20/.75)';const a=$('st').value/wv.seconds*W,z=$('en').value/wv.seconds*W;x.fillRect(0,0,a,H);x.fillRect(z,0,W-z,H)}
 let ac,mx=null;const lin=d=>10**(d/20);
@@ -402,7 +403,7 @@ $('mix').onclick=async()=>{if(mx)return mixstop();if(!wv)return;const a=+$('st')
   catch(e){mixstop();say(e.message,1)}finally{$('mix').disabled=false}};
 for(const i of['g','b','solo'])$(i).addEventListener('input',mixgain);for(const i of['st','en'])$(i).addEventListener('change',mixstop);
 $('bal').onclick=()=>{if(!wv||wv.loud_g==null||wv.loud_b==null)return say('Este take não tem guitarra e backing para equilibrar.',1);$('b').value=0;const d=wv.loud_b+wv.base_b+2-(wv.loud_g+wv.base_g);$('g').value=Math.max(-30,Math.min(30,Math.round(d*2)/2));lab('g');lab('b');mixgain();say(`Guitarra em ${$('g').value} dB: 2 dB acima do backing. Ajuste a gosto.`)};
-$('take').onchange=loadWave;for(const i of['st','en'])$(i).addEventListener('input',draw);
+$('take').onchange=loadWave;for(const i of['st','en'])$(i).addEventListener('input',drawWave);
 function play2(t){$('stage').classList.add('result');$('vid').src=`/preview.mp4?take=${encodeURIComponent(t)}&${Date.now()}`;$('vid').play().catch(()=>{});$('stagelabel').textContent='Prévia (baixa resolução)';$('back').hidden=false;$('savesync').hidden=!+$('nudge').value}
 const ropts=()=>({take:$('take').value,layout:$('layout').value,crop_x:+$('cropx').value,guitar:+$('g').value,backing:+$('b').value,nudge:+$('nudge').value,start:+$('st').value,end:+$('en').value,title:$('title').value});
 $('prev').onclick=()=>{mixstop();go('render',{...ropts(),preview:true})};

@@ -106,5 +106,17 @@ with tempfile.TemporaryDirectory() as td:
         check(len(ui.gr.cfg()["fav_patches"]) == 41, "varios cliques ao mesmo tempo: nenhum se perde")
     finally: ui.gr.CONFIG = cfg
 
+# ---------- nomes globais da tela ----------
+# os arquivos de ui/ dividem o mesmo espaco de nomes: uma funcao repetida apaga a outra sem avisar (2026-12-16: a Sala apagou a camera e as ondas)
+import re
+seen, rep, R = {}, [], Path(__file__).resolve().parent.parent / "ui"
+for f in [R / "index.html", *sorted(R.glob("*.js"))]:
+    t = f.read_text()
+    if f.suffix == ".html": t = "\n".join(re.findall(r"<script>(.*?)</script>", t, re.S))
+    for n in re.findall(r"^(?:async )?(?:function\*?|const|let|var|class) +(\w+)", t, re.M):
+        if n in seen: rep.append(f"{n}: {seen[n]} e {f.name}")
+        seen[n] = f.name
+check(len(seen) > 100 and not rep, f"nenhum nome global repetido entre os arquivos da tela {rep or ''}")
+
 print(f"\n{'TUDO OK' if not FAIL else f'{len(FAIL)} FALHA(S)'}")
 sys.exit(1 if FAIL else 0)
