@@ -114,7 +114,8 @@ A escolha do tipo de guitarra:
 
 ## Instalar (Ubuntu 24.04 ou mais novo)
 
-    sudo apt install ffmpeg pipewire-bin alsa-utils nodejs cmake g++ google-chrome-stable   # ou chromium
+    sudo apt install git python3-pip ffmpeg pipewire-bin alsa-utils nodejs cmake g++ chromium-browser   # ou o Google Chrome
+    git clone https://github.com/danielofaustino/tonecraft.git && cd tonecraft
     ./setup.sh                 # cria .venv com as dependências Python (nada fora da pasta, sem sudo)
     ./install-desktop.sh       # coloca o ToneCraft no menu de aplicativos
     ./tonecraft                # abre o app numa janela própria (sobe o servidor local em 127.0.0.1)
@@ -131,9 +132,9 @@ Testado com uma Ampero II Stage (firmware V1.7.0) no Ubuntu: envio de NAM, IR e 
 patches com conferência, medição de caixas/IR e dos NAM por reamp, DSP medido (1 NAM = 78%). Resultados de semelhança
 em `docs/resultados-2026-12-03.md`; fatos e limites da pedaleira em `docs/device.md`. Windows ainda não (o áudio usa PipeWire).
 
-**Ainda não testados na pedaleira real:** a Sala de timbre ao vivo (A/B, liga/desliga e troca de blocos enquanto toca) e o Ajuste
-fino, e **abrir, editar e regravar um patch existente**. Passaram nos testes com uma pedaleira simulada (`tests/validate_room.py`,
-`tests/validate_fino.py`, `tests/validate_patches.py`). No primeiro uso, grave uma cópia num slot vazio em vez de atualizar o original.
+**Ainda não testados na pedaleira real:** o painel Dar acabamento, a calibração do noise gate e a gravação na hora. Passaram nos testes
+com uma pedaleira simulada. A Sala de timbre ao vivo, o Ajuste fino e a edição de patches já rodaram na Ampero (16/12/2026). No primeiro
+uso, grave uma cópia num slot vazio em vez de atualizar o original.
 
 ## Command line (formerly "guitarreel")
 

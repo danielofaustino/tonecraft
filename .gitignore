@@ -9,6 +9,7 @@ backups/
 config.json
 *.wav
 *.mp4
+!site/media/*.mp4
 *.mkv
 *.f32
 *.bin
@@ -27,3 +28,4 @@ pedal.json
 nams_irs/
 nam_irs/
 nams.json
+.wrangler/

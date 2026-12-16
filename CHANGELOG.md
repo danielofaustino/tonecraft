@@ -7,6 +7,7 @@ Earlier history is in the git log.
 
 ### Added
 
+- Website in `site/`: one page in Portuguese and English, with demos recorded from the app running on a simulated pedal.
 - "Dar acabamento" panel: after cloning, suggests a noise gate, compressor, low and high cuts, reverb and a solo boost, with the reason, place and DSP cost of each. Items go to the other version (A or B). Not run on the real pedal yet.
 - `guitartone gate-cal` measures once where each noise gate closes, so its threshold is set from the player's own noise and playing level.
 - `guitarreel play` records 15 s of guitar only, for the measurements.

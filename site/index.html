@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ToneCraft: timbres para a Ampero II Stage, no Linux</title>
+<meta name="description" content="App gratuito e de código aberto para Linux que monta, ajusta e salva timbres na Hotone Ampero II Stage a partir de uma música.">
+<meta name="theme-color" content="#0b0a09">
+<link rel="canonical" href="https://tonecraft.pages.dev/">
+<link rel="alternate" hreflang="pt-BR" href="https://tonecraft.pages.dev/">
+<link rel="alternate" hreflang="en" href="https://tonecraft.pages.dev/en/">
+<link rel="alternate" hreflang="x-default" href="https://tonecraft.pages.dev/en/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:url" content="https://tonecraft.pages.dev/">
+<meta property="og:title" content="ToneCraft: timbres para a Ampero II Stage, no Linux">
+<meta property="og:description" content="App gratuito e de código aberto para Linux que monta, ajusta e salva timbres na Hotone Ampero II Stage a partir de uma música.">
+<meta property="og:image" content="https://tonecraft.pages.dev/media/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./style.css">
+<script src="./app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#top">Ir para o conteúdo</a>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="#top"><img src="./icon.svg" alt="">ToneCraft</a>
+  <nav><a href="#recursos">O que faz</a><a href="#instalar">Instalar</a><a href="#retorno">Dar sua opinião</a></nav>
+  <a class="lang" href="./en/" hreflang="en" lang="en">English</a>
+  <details class="support"><summary class="btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.300 2 4.500 5.700 4.100 8.200 3.800 10.400 5 12 7.200c1.600-2.200 3.800-3.400 6.300-3.100 3.700.400 5.300 4.200 3.700 7.600C19.500 16.400 12 21 12 21z"/></svg>Apoie o projeto</summary>
+    <div>
+      <small>Brasil · Pix ou cartão</small>
+        <a class="pay" href="https://mpago.la/1hNvcUe" target="_blank" rel="noopener">R$ 10</a>
+        <a class="pay" href="https://mpago.la/1sDxGwL" target="_blank" rel="noopener">R$ 50</a>
+        <a class="pay" href="https://mpago.la/2GC2UMp" target="_blank" rel="noopener">R$ 100</a>
+      <small>Internacional · cartão</small>
+        <a class="pay" href="https://github.com/sponsors/danielofaustino" target="_blank" rel="noopener">GitHub Sponsors</a>
+    </div>
+  </details>
+</div></header>
+
+<main id="top">
+  <div class="hero"><div class="wrap">
+    <h1>Chegue perto do timbre daquela música</h1>
+    <p class="lead">O ToneCraft ouve o trecho que você escolher, monta um timbre parecido na sua Ampero II Stage e deixa você ajustar tudo com o equipamento na tela.</p>
+    <p class="actions"><a class="btn main" href="#instalar">Instalar no Linux</a><a class="btn" href="https://github.com/danielofaustino/tonecraft">Ver no GitHub</a></p>
+    <p class="note">Gratuito e de código aberto. Por enquanto funciona só no Linux.</p>
+    <figure>
+      <div class="demo"><video controls muted loop playsinline preload="none" width="1280" height="800" poster="./media/sala.webp" src="./media/sala.mp4" aria-label="Sala de timbre: um pedal é arrastado para outra posição, o amp cresce na tela e os knobs são girados"></video></div>
+      <figcaption class="caption">A Sala de timbre. Demonstração gravada na tela real do app, com uma pedaleira simulada.</figcaption>
+    </figure>
+  </div></div>
+
+  <section id="recursos"><div class="wrap">
+    <div class="intro"><h2>Escolha a música e marque o trecho</h2><div><p>Busque no YouTube ou use um arquivo seu. O ToneCraft separa a guitarra do resto da banda, mede ganho, eco, reverb e equilíbrio de frequências, e monta amp, caixa e efeitos com o que existe na sua Ampero.</p><p><strong>É um ponto de partida, não uma cópia exata.</strong> Ele não adivinha modulação, wah nem o microfone da gravação.</p></div></div>
+    <figure>
+      <div class="demo"><video controls muted loop playsinline preload="none" width="1280" height="800" poster="./media/clonar.webp" src="./media/clonar.mp4" aria-label="Uma música é escolhida, o trecho de 0:12 a 0:42 é marcado e o timbre aparece montado na Sala"></video></div>
+      <figcaption class="caption">A espera foi encurtada no vídeo. No app, a análise leva mais ou menos a duração do trecho.</figcaption>
+    </figure>
+  </div></section>
+
+  <section><div class="wrap">
+    <div class="intro"><h2>Diga o que falta no som</h2><div><p>Mais escuro, menos embolado, aparece na banda. Escolha em palavras e o ToneCraft toca um sinal pela pedaleira, mede o que cada knob muda e faz o ajuste.</p><p>O resultado fica na versão B e o som de antes continua na A. Você alterna e decide de ouvido.</p></div></div>
+    <figure>
+      <div class="demo"><video controls muted loop playsinline preload="none" width="1280" height="800" poster="./media/ajuste.webp" src="./media/ajuste.mp4" aria-label="São escolhidos mais escuro e aparece na banda; o app mede e move os controles do equalizador e do amp"></video></div>
+      <figcaption class="caption">Na pedaleira de verdade, essa medição leva cerca de 2 minutos.</figcaption>
+    </figure>
+  </div></section>
+
+  <section><div class="wrap">
+    <div class="intro"><h2>Complete o timbre depois do clone</h2><div><p>Uma gravação não mostra tudo o que um patch pronto costuma ter. O app sugere noise gate, compressor, cortes de grave e agudo, reverb curto e boost para solo, e explica por que cada um entrou.</p><p class="warn">Novidade: até agora só foi testada com a pedaleira simulada.</p></div></div>
+    <figure>
+      <div class="demo"><video controls muted loop playsinline preload="none" width="1280" height="800" poster="./media/acabamento.webp" src="./media/acabamento.mp4" aria-label="Os itens recomendados são adicionados e as versões A e B são comparadas"></video></div>
+      <figcaption class="caption">O que você adiciona entra na outra versão, então o clone original não muda.</figcaption>
+    </figure>
+  </div></section>
+
+  <section><div class="wrap">
+    <h2>Também cuida do que já está na pedaleira</h2>
+    <div class="pair">
+      <div class="card"><div><h3>Os 300 patches na tela</h3><p>Abra qualquer um, ajuste ouvindo e salve. Cenas, footswitches e MIDI continuam no patch.</p></div><img src="./media/patches.webp" width="1200" height="750" loading="lazy" alt="Lista dos patches da Ampero com os blocos de cada um"></div>
+      <div class="card"><div><h3>NAM, IR e Sound Clone pelo Linux</h3><p>Envie capturas NAM A2, IRs e Sound Clones direto do computador, sem o editor oficial.</p></div><img src="./media/nam.webp" width="1200" height="750" loading="lazy" alt="Tela NAM com as capturas que estão na pedaleira"></div>
+      <div class="card"><div><h3>Vídeo tocando</h3><p>Grave guitarra, backing e câmera em sincronia e gere o vídeo vertical para Reels, Shorts e TikTok.</p></div></div>
+      <div class="card"><div><h3>Nada é salvo sem você pedir</h3><p>Você ouve antes de gravar. Ao salvar, o app guarda o conteúdo anterior do slot e confere o resultado.</p></div></div>
+    </div>
+  </div></section>
+
+  <section><div class="wrap">
+    <h2>Antes de instalar</h2>
+    <div class="cols">
+      <div><h3>Você precisa de</h3>
+        <ul>
+          <li>Uma Hotone Ampero II Stage com firmware V1.7.0, ligada por USB</li>
+          <li>Ubuntu 24.04 ou mais novo, com PipeWire</li>
+          <li>Cerca de 1 GB livre para as bibliotecas de análise de áudio</li>
+        </ul></div>
+      <div><h3>Bom saber</h3>
+        <ul>
+          <li>Foi testado em uma única Ampero II Stage, a do autor</li>
+          <li>As telas do app estão em português</li>
+          <li>Use por sua conta e risco e faça antes um backup pelo editor oficial</li>
+        </ul></div>
+    </div>
+  </div></section>
+
+  <section id="instalar"><div class="wrap">
+    <h2>Instalar</h2>
+    <ol class="steps">
+      <li><h3>Cole no terminal</h3><p>Instala os programas do Ubuntu, baixa o ToneCraft e prepara tudo dentro da pasta dele.</p>
+        <div class="code"><pre tabindex="0">sudo apt install git python3-pip ffmpeg pipewire-bin alsa-utils nodejs cmake g++ chromium-browser
+git clone https://github.com/danielofaustino/tonecraft.git
+cd tonecraft
+./setup.sh
+./install-desktop.sh
+./tonecraft</pre><button class="btn copy" type="button" hidden>Copiar comandos</button></div></li>
+      <li><h3>Ligue a pedaleira</h3><p>Conecte a Ampero pelo USB e feche o app da Hotone no celular enquanto usa o ToneCraft.</p></li>
+      <li><h3>Comece por uma cópia</h3><p>No primeiro uso, salve num slot vazio. Assim seus patches ficam como estão enquanto você conhece o app.</p></li>
+    </ol>
+  </div></section>
+
+  <section><div class="wrap">
+    <div class="ask" id="retorno">
+      <h2>Sua opinião decide o próximo passo</h2>
+      <p>O projeto está começando, e relatos de outras pedaleiras ajudam muito. Conte o que funcionou, o que travou e o que faltou. Usa Windows ou Mac? Avise também: é assim que vou saber se vale a pena levar o app para lá.</p>
+      <div class="actions"><a class="btn main" href="https://github.com/danielofaustino/tonecraft/issues/new?title=Como%20foi%20usar%20o%20ToneCraft&amp;body=O%20que%20eu%20tentei%20fazer%3A%0A%0AO%20que%20aconteceu%3A%0A%0AO%20que%20faltou%3A%0A%0ASistema%20%28ex.%3A%20Ubuntu%2024.04%29%3A%0AFirmware%20da%20Ampero%3A%0A">Contar como foi</a><a class="btn" href="https://github.com/danielofaustino/tonecraft/issues/new?title=Quero%20o%20ToneCraft%20no%20Windows%20ou%20Mac&amp;body=Meu%20sistema%20%28Windows%2010%2C%20Windows%2011%2C%20macOS...%29%3A%0A%0AO%20que%20eu%20mais%20usaria%20%28clonar%2C%20editar%20patches%2C%20gravar%20v%C3%ADdeo%29%3A%0A">Quero no Windows ou Mac</a></div>
+    </div>
+    <div class="ask">
+      <h2>O ToneCraft ajuda você?</h2>
+      <p>É grátis e sem anúncios. Um Pix ou cartão ajuda a manter assim.</p>
+      <div class="pays">
+        <a class="pay" href="https://mpago.la/1hNvcUe" target="_blank" rel="noopener">R$ 10</a>
+        <a class="pay" href="https://mpago.la/1sDxGwL" target="_blank" rel="noopener">R$ 50</a>
+        <a class="pay" href="https://mpago.la/2GC2UMp" target="_blank" rel="noopener">R$ 100</a>
+      </div>
+    </div>
+  </div></section>
+</main>
+
+<footer><div class="wrap">
+  <p>Projeto independente, sem vínculo com a Hotone, o YouTube ou o TONE3000. "Hotone" e "Ampero" são marcas dos seus donos. Use músicas que você tem o direito de usar.</p>
+  <p>Feito por <a href="https://github.com/danielofaustino">@danielofaustino</a>. Código sob a licença <a href="https://github.com/danielofaustino/tonecraft/blob/main/LICENSE">GPL-3.0</a>.</p>
+</div></footer>
+</body>
+</html>
