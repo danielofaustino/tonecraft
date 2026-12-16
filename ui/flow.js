@@ -7,42 +7,55 @@ const toneName = n => { const t = toneBy(n); return !t ? '' : t.plan.source ? `$
 /* o plano so guarda os knobs mexidos e o patch lido traz todos: compara com os padroes preenchidos */
 const sig = x => JSON.stringify(x.map(b => { const v = {}; for (const p of CAT && model(b.category, b.model)?.params || []) v[p.i] = Math.round(p.def * 100); for (const k of b.knobs) v[k.index] = Math.round(k.value * 100); return [b.slot, b.category, b.model, !!b.off, v] }));
 const draftOf = t => !!t.plan.source && sig(t.plan.blocks) !== sig(t.plan.source.blocks);          // mexido e ainda nao gravado
-const toneFrom = t => !t ? '' : t.plan.source ? (draftOf(t) ? 'patch da Ampero, com ajustes não gravados' : t.plan.analysis ? `clonado de ${plain(t.name)}` : t.plan.source.read === 'backup' ? 'patch, pelo backup' : 'patch da Ampero')
-  : t.plan.analysis ? 'clonado, ainda não gravado' : 'do zero, ainda não gravado';
+const toneFrom = t => !t ? '' : t.plan.source ? (draftOf(t) ? 'patch da Ampero, com ajustes não salvos' : t.plan.analysis ? `clonado de ${plain(t.name)}` : t.plan.source.read === 'backup' ? 'patch, pelo backup' : 'patch da Ampero')
+  : t.plan.analysis ? 'clonado, ainda não salvo na pedaleira' : 'do zero, ainda não salvo na pedaleira';
 const icons = x => el('span', {className: 'icons'}, ...x.slice(0, 9).map(c => svg(c.category, model(c.category, c.model) || {name: c.model}, 22)));
 const open1 = async n => { await flush(); setTone(n); tab('sala') };
 
 /* ---------- caixa de dialogo ---------- */
+/* nasce do botao que a abriu e volta para ele; fechar vale na hora, mesmo com a animacao no meio */
+let pressed = null; document.addEventListener('pointerdown', e => pressed = e.target.closest('button'), true); document.addEventListener('keydown', () => pressed = null, true);
 function dialog(name, cls, ...kids) {
-  const from = document.activeElement, shade = el('div', {className: 'shade'}), x = el('button', {textContent: 'Fechar'}), head = el('header', {}, el('h2', {textContent: name}), x), box = el('div', {className: 'dlg ' + cls}, head, ...kids), d = {box, head, locked: false, onclose: null};
-  d.close = () => { if (d.locked || !box.isConnected) return; document.removeEventListener('keydown', keys, true); d.onclose?.(); shade.remove(); box.remove(); if (from?.isConnected) from.focus() };
+  const from = document.activeElement, by = pressed?.isConnected ? pressed : from?.tagName === 'BUTTON' ? from : null, shade = el('div', {className: 'shade'}), x = el('button', {textContent: 'Fechar'}), head = el('header', {}, el('h2', {textContent: name}), x), box = el('div', {className: 'dlg glass ' + cls}, head, ...kids), d = {box, head, locked: false, gone: false, onclose: null};
+  d.close = () => {
+    if (d.locked || d.gone) return; d.gone = true; document.removeEventListener('keydown', keys, true); box.classList.add('bye'); box.inert = true; shade.classList.add('bye'); d.onclose?.(); if (from?.isConnected) from.focus();
+    spring(shade, {o: 0}, {response: .25, done: () => shade.remove()}); spring(box, {s: .9, o: 0}, {response: .25, done: () => box.remove()});
+  };
   box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', true); box.setAttribute('aria-label', name);
-  /* no documento: um botao que desliga com o foco (gravando) devolve o foco ao body, e o Esc tem de continuar valendo */
+  /* no documento: um botao que desliga com o foco (salvando) devolve o foco ao body, e o Esc tem de continuar valendo */
   const keys = e => {
     if (e.key === 'Escape') { e.stopPropagation(); return d.close() } if (e.key !== 'Tab') return;
     const f = [...box.querySelectorAll('button,input,select,a[href],audio')].filter(x => !x.disabled && x.offsetParent), a = document.activeElement; if (!f.length) return;
     if (e.shiftKey && a === f[0]) { e.preventDefault(); f.at(-1).focus() } else if (!box.contains(a) || !e.shiftKey && a === f.at(-1)) { e.preventDefault(); f[0].focus() }
   }; document.addEventListener('keydown', keys, true);
-  shade.onclick = x.onclick = d.close; document.body.append(shade, box); return d;
+  shade.onclick = x.onclick = d.close; document.body.append(shade, box);
+  const r = by?.getBoundingClientRect(), b = box.getBoundingClientRect(); if (r?.width) box.style.transformOrigin = `${r.left + r.width / 2 - b.left}px ${r.top + r.height / 2 - b.top}px`;
+  spring(shade, {o: 1}, {from: {o: 0}, response: .3}); spring(box, {s: 1, o: 1}, {from: {s: .86, o: 0}, response: .34}); return d;
 }
+/* pergunta antes do que custa tempo ou nao da para desfazer */
+const ask = (name, lines, yes) => new Promise(done => {
+  const go = el('button', {className: 'pri', textContent: yes}), no = el('button', {textContent: 'Agora não'}), d = dialog(name, 'ask', el('div', {className: 'in'}, ...lines.map(t => el('p', {textContent: t})), el('div', {className: 'row end'}, no, go)));
+  let ok = false; d.onclose = () => done(ok); no.onclick = d.close; go.onclick = () => { ok = true; d.close() }; go.focus();
+});
 
 /* ---------- inicio ---------- */
-const PIC = {video: '<svg viewBox="0 0 96 72" aria-hidden="true"><rect x="6" y="8" width="84" height="56" rx="9" fill="#2b2320" stroke="#6b5844" stroke-width="2"/><path d="M14 46c6-16 9-16 14 0s8 14 13-4 8-16 13 2 8 12 12 0 7-8 16-4" fill="none" stroke="#f2a541" stroke-width="3" stroke-linecap="round"/><path d="M41 22l18 11-18 11z" fill="#fbecd2"/></svg>',
-  rec: '<svg viewBox="0 0 96 72" aria-hidden="true"><rect x="33" y="4" width="32" height="64" rx="6" fill="#2b2320" stroke="#6b5844" stroke-width="2"/><rect x="38" y="11" width="22" height="46" rx="2" fill="#14100e"/><path d="M41 50c3-9 5-9 8 0s5 6 8-3" fill="none" stroke="#f2a541" stroke-width="2.4" stroke-linecap="round"/><circle cx="49" cy="25" r="7.5" fill="#e5483e"/></svg>'};
+const PIC = {video: '<svg viewBox="0 0 96 72" aria-hidden="true"><rect x="6" y="8" width="84" height="56" rx="9" fill="#2c2c31" stroke="#6a6a73" stroke-width="2"/><path d="M14 46c6-16 9-16 14 0s8 14 13-4 8-16 13 2 8 12 12 0 7-8 16-4" fill="none" stroke="#ffb340" stroke-width="3" stroke-linecap="round"/><path d="M41 22l18 11-18 11z" fill="#f5f5f7"/></svg>',
+  rec: '<svg viewBox="0 0 96 72" aria-hidden="true"><rect x="33" y="4" width="32" height="64" rx="6" fill="#2c2c31" stroke="#6a6a73" stroke-width="2"/><rect x="38" y="11" width="22" height="46" rx="2" fill="#111113"/><path d="M41 50c3-9 5-9 8 0s5 6 8-3" fill="none" stroke="#ffb340" stroke-width="2.4" stroke-linecap="round"/><circle cx="49" cy="25" r="7.5" fill="#ff453a"/></svg>'};
 const pic = k => { const t = document.createElement('template'); t.innerHTML = PIC[k]; return t.content.firstChild };
 function home() {
   const gearPic = (...g) => el('span', {className: 'duo'}, ...g.map(([c, m]) => svg(c, model(c, m) || {name: m}, 62)));
   const card = (img, h, sub, f) => el('button', {className: 'moment', onclick: f}, el('span', {className: 'mpic'}, img), el('b', {textContent: h}), el('span', {textContent: sub}));
-  $('moments').replaceChildren(
-    card(gearPic(['DRV', 'Green Drive'], ['DLY', 'Ping-Pong']), 'Ajustar um patch', 'Abra um patch da Ampero, gire os knobs ouvindo e grave por cima.', () => tab('patches')),
+  /* so redesenha quando os desenhos mudam: trocar o botao embaixo do dedo perde o clique */
+  if (home.cat !== CAT) home.cat = CAT, $('moments').replaceChildren(
+    card(gearPic(['DRV', 'Green Drive'], ['DLY', 'Ping-Pong']), 'Ajustar um patch', 'Abra um patch da Ampero, gire os knobs ouvindo e salve nele.', () => tab('patches')),
     card(pic('video'), 'Clonar o som de um vídeo', 'Escolha a música e o trecho. O timbre chega montado para você ajustar.', () => tab('clonar')),
-    card(gearPic(['AMP', 'Tweed Lux']), 'Montar do zero', 'Escolha amp, caixa e pedais, e grave num slot vazio.', () => newBox()),
+    card(gearPic(['AMP', 'Tweed Lux']), 'Montar do zero', 'Escolha amp, caixa e pedais, e salve num slot vazio.', () => newBox()),
     card(pic('rec'), 'Gravar um vídeo tocando', 'Guitarra, backing e câmera juntos, com o som que já está na pedaleira.', () => tab('gravar')));
   const rows = [], drafts = lib.tones.filter(draftOf), rest = lib.tones.filter(t => !draftOf(t));
   if (pstat.on) rows.push(el('div', {className: 'resume'}, el('div', {}, el('b', {textContent: 'O patch que está tocando agora'}), el('small', {textContent: 'Traz até os ajustes que você fez na pedaleira e ainda não salvou.'})), el('button', {textContent: 'Abrir na Sala', disabled: !!S.job, onclick: () => openPatch('atual')})));
   for (const t of [...drafts, ...rest].slice(0, 4)) rows.push(el('div', {className: 'resume'}, icons(t.plan.blocks), el('div', {}, el('b', {textContent: toneName(t.name)}), el('small', {className: draftOf(t) ? 'hot' : '', textContent: toneFrom(t)})), el('button', {textContent: 'Abrir na Sala', onclick: () => open1(t.name)})));
   if (lib.takes.length) rows.push(el('div', {className: 'resume'}, el('div', {}, el('b', {textContent: `Sua última gravação: ${nice(lib.takes[0])}`}), el('small', {textContent: 'Mixe, ajuste o sincronismo e gere o vídeo.'})), el('button', {textContent: 'Finalizar', onclick: () => { $('take').value = lib.takes[0]; tab('final') }})));
-  $('resume').replaceChildren(...(rows.length ? [el('h2', {}, el('span', {className: 'p', textContent: 'Continuar'})), ...rows] : []));
+  $('resume').replaceChildren(...(rows.length ? [el('h2', {textContent: 'Continuar de onde parou'}), el('div', {className: 'group'}, ...rows)] : []));
 }
 
 /* ---------- clonar de um video ---------- */
@@ -74,7 +87,7 @@ const linked = lab => lib.tones.find(t => t.plan.source?.patch === lab);
 function patchCard(x, done) {
   const t = linked(x.label), hot = t && draftOf(t), b = el('button', {className: 'pcard' + (x.blank ? ' blank' : '') + (x.label === PT.current ? ' cur' : ''), disabled: !!S.job, onclick: () => { done?.(); x.blank ? newBox(x.label) : openPatch(x.label) }},
     el('small', {textContent: x.label + (x.label === PT.current ? ' · na pedaleira agora' : '')}), el('b', {textContent: x.blank ? 'vazio' : x.name || x.backup_name || 'sem nome'}), x.blank ? el('small', {textContent: 'montar um aqui'}) : icons(x.chain || []));
-  if (hot) b.append(el('small', {className: 'hot', textContent: 'ajustes não gravados'})); if (pend0?.label === x.label) { b.classList.add('wait'); b.append(el('small', {className: 'hot', textContent: 'abrindo…'})) }
+  if (hot) b.append(el('small', {className: 'hot', textContent: 'ajustes não salvos'})); if (pend0?.label === x.label) { b.classList.add('wait'); b.append(el('small', {className: 'hot', textContent: 'abrindo…'})) }
   return b;
 }
 const patchList = (f, v) => PT.patches.filter(x => (f ? true : v === 'som' ? !x.blank : v === 'vazio' ? x.blank : true) && (!f || (x.label + ' ' + (x.name || x.backup_name || '')).toLowerCase().includes(f)));
@@ -82,7 +95,7 @@ function patchesDraw() {
   for (const b of ['pread', 'pbackup']) $(b).disabled = S.rec !== 'idle' || !!S.job;
   $('pnow').hidden = !pstat.on; if (!PT) { $('pinfo').textContent = S.job ? 'Lendo a lista…' : ''; return }
   const day = d => `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`, bk = PT.backup && /(\d{8})/.exec(PT.backup)?.[1];
-  $('pinfo').textContent = PT.live ? '' : bk ? `Pedaleira desligada: estes são os patches do backup de ${day(bk)}. Dá para abrir e ajustar; para ouvir e gravar, ligue a Ampero.` : 'Pedaleira desligada e nenhum backup completo ainda. Ligue a Ampero e atualize a lista.';
+  $('pinfo').textContent = PT.live ? '' : bk ? `Pedaleira desligada: estes são os patches do backup de ${day(bk)}. Dá para abrir e ajustar; para ouvir e salvar, ligue a Ampero.` : 'Pedaleira desligada e nenhum backup completo ainda. Ligue a Ampero e atualize a lista.';
   const list = patchList($('pfilter').value.trim().toLowerCase(), pview); $('pgrid').replaceChildren(...list.map(x => patchCard(x))); if (!list.length) $('pgrid').textContent = 'Nenhum patch com esse filtro.';
 }
 function needPatches() {        // le sozinho ao entrar, e de novo quando a pedaleira e ligada
@@ -90,7 +103,7 @@ function needPatches() {        // le sozinho ao entrar, e de novo quando a peda
 }
 for (const b of $('pshow').children) b.onclick = () => { pview = b.dataset.v; for (const x of $('pshow').children) x.setAttribute('aria-pressed', x === b); patchesDraw() };
 $('pfilter').oninput = patchesDraw; $('pread').onclick = () => go('patches/list'); $('pnow').onclick = () => openPatch('atual');
-$('pbackup').onclick = () => { if (confirm('Ler os 300 patches um por um e salvar em backups/?\n\nLer um patch seleciona ele na pedaleira: edições não salvas se perdem. No fim ela volta ao patch atual. Não toque na pedaleira durante o backup.')) go('patches/backup') };
+$('pbackup').onclick = async () => { if (await ask('Fazer o backup dos 300 patches?', ['Leva uns 3 minutos e fica em backups/. No fim a pedaleira volta ao patch atual.', 'Ajustes que você fez na pedaleira e não salvou se perdem, porque cada patch é selecionado para ser lido. Não toque nela durante o backup.'], 'Fazer backup')) go('patches/backup') };
 /* abre com o que esta guardado na pedaleira; ajustes seus que nao foram gravados vao para a versao B */
 async function openPatch(label) {
   await flush(); const t = label === 'atual' ? null : linked(label);
@@ -102,7 +115,7 @@ function opened(r) {
   const t = toneBy(r.tone), old = r.draft && pend0?.drafts[r.tone]; pend0 = null; if (!t) return;
   localStorage['tc.ab.' + r.tone] = JSON.stringify({cur: 'A', A: t.plan.blocks, ...(old ? {B: old} : {})}); if (edTone === r.tone) { ed = null; edTone = null } setTone(r.tone); tab('sala');
   if (PT && r.live) PT.current = r.slot;
-  say(old ? `${r.slot} como está na pedaleira. Os ajustes que você não tinha gravado estão na versão B.` : r.tweaked ? `${r.slot} com os ajustes que você fez na pedaleira e ainda não salvou.` : r.live ? `${r.slot} ao vivo: gire e ouça. Só fica na pedaleira quando você gravar.` : `${r.slot} aberto pelo backup. Ligue a pedaleira para ouvir.`);
+  say(old ? `${r.slot} como está na pedaleira. Os ajustes que você não tinha salvado estão na versão B.` : r.tweaked ? `${r.slot} com os ajustes que você fez na pedaleira e ainda não salvou.` : r.live ? `${r.slot} ao vivo: gire e ouça. Só fica na pedaleira quando você salvar.` : `${r.slot} aberto pelo backup. Ligue a pedaleira para ouvir.`);
 }
 
 /* ---------- abrir ---------- */
@@ -163,17 +176,17 @@ function saveBox() {
   const dest = () => mode === 'same' ? s.patch : mode === 'free' ? free.value : over.value.trim().toUpperCase();
   const upd = () => {
     const x = PT?.patches.find(p => p.label === dest()), full = /^A([1-9]|[1-5]\d|60)-[1-5]$/.test(dest()); sureL.hidden = mode !== 'over' || !full; who.textContent = ` Apagar o que está no ${dest()}${x ? ` (${x.blank ? 'vazio' : x.name || x.backup_name})` : ''}`; free.disabled = mode !== 'free'; over.disabled = mode !== 'over';
-    ok.textContent = mode === 'same' ? `Atualizar o ${s.patch}` : full ? `Gravar no ${dest()}` : 'Gravar'; ok.disabled = !!S.job || !pstat.on || !full || !ascii(name.value) || mode === 'over' && !sure.checked;
-    note.replaceChildren(...(pstat.on ? [] : [el('p', {className: 'bad', textContent: 'A pedaleira está desligada ou sem o cabo USB. Ligue para gravar; seus ajustes já estão guardados no computador.'})]),
-      ...(spread.length ? [el('p', {className: 'care', textContent: `Estes knobs tinham um valor em cada cena e vão ficar iguais nas 5: ${spread.join('; ')}. Se você usa as outras cenas, grave como cópia num slot vazio.`})] : []), ...(dsp > 1 ? [el('p', {className: 'care', textContent: `O DSP estimado passa de 100% (${Math.round(dsp * 100)}%): a pedaleira pode recusar algum bloco. A conferência avisa se isso acontecer.`})] : []));
+    ok.textContent = mode === 'same' ? `Atualizar o ${s.patch}` : full ? `Salvar no ${dest()}` : 'Salvar'; ok.disabled = !!S.job || !pstat.on || !full || !ascii(name.value) || mode === 'over' && !sure.checked;
+    note.replaceChildren(...(pstat.on ? [] : [el('p', {className: 'bad', textContent: 'A pedaleira está desligada ou sem o cabo USB. Ligue para salvar; seus ajustes já estão guardados no computador.'})]),
+      ...(spread.length ? [el('p', {className: 'care', textContent: `Estes knobs tinham um valor em cada cena e vão ficar iguais nas 5: ${spread.join('; ')}. Se você usa as outras cenas, salve como cópia num slot vazio.`})] : []), ...(dsp > 1 ? [el('p', {className: 'care', textContent: `O DSP estimado passa de 100% (${Math.round(dsp * 100)}%): a pedaleira pode recusar algum bloco. A conferência avisa se isso acontecer.`})] : []));
   };
   const body = el('div', {className: 'in'}, el('label', {}, 'Nome do patch (até 16, sem acento)', name), el('div', {className: 'wheres', role: 'radiogroup'},
-    ...(s ? [radio('same', `Atualizar o ${s.patch} (${s.name || 'sem nome'})`, hint(list.length ? 'Muda só isto; cenas, footswitches e o resto do patch continuam iguais:' : 'Nada mudou no som; grava só o nome.'), ...(list.length ? [el('ul', {}, ...list.slice(0, 7).map(t => el('li', {textContent: t})), ...(list.length > 7 ? [el('li', {textContent: `e mais ${list.length - 7}`})] : []))] : []))] : []),
+    ...(s ? [radio('same', `Atualizar o ${s.patch} (${s.name || 'sem nome'})`, hint(list.length ? 'Muda só isto; cenas, footswitches e o resto do patch continuam iguais:' : 'Nada mudou no som; salva só o nome.'), ...(list.length ? [el('ul', {}, ...list.slice(0, 7).map(t => el('li', {textContent: t})), ...(list.length > 7 ? [el('li', {textContent: `e mais ${list.length - 7}`})] : []))] : []))] : []),
     radio('free', s ? 'Salvar uma cópia num slot vazio' : 'Num slot vazio', el('div', {className: 'row'}, free, ...(s ? [hint(`O ${s.patch} fica como está.`)] : []))), radio('over', 'Por cima de outro patch', el('div', {className: 'row'}, over, sureL))),
-    note, err, el('div', {className: 'row end'}, hint('O que estava no slot vai para backups/ antes, e o ToneCraft confere a gravação depois.'), ok));
-  const d = dialog('Gravar na pedaleira', 'save', body); saving = {d, body, err, ok, upd}; d.onclose = () => saving = null;
+    note, err, el('div', {className: 'row end'}, hint('O que estava no slot vai para backups/ antes, e o ToneCraft confere tudo depois.'), ok));
+  const d = dialog('Salvar na pedaleira', 'save', body); saving = {d, body, err, ok, upd}; d.onclose = () => saving = null;
   for (const x of [name, over]) x.oninput = upd; free.onchange = sure.onchange = upd; upd(); name.focus(); name.select();
-  ok.onclick = async () => { err.hidden = true; ok.disabled = true; ok.textContent = 'Gravando e conferindo…'; d.locked = true;
+  ok.onclick = async () => { err.hidden = true; ok.disabled = true; ok.textContent = 'Salvando e conferindo…'; d.locked = true;
     try { await flush(); await post('tone/save', payload()); await post('tone/apply', {tone: edTone, dest: dest(), name: ascii(name.value), write: true, update: mode === 'same', overwrite: mode === 'over' && sure.checked}) } catch (e) { jobfail(e.message) } };
 }
 /* erro de uma tarefa: se o dialogo de gravar esta aberto, a explicacao aparece nele */
@@ -182,7 +195,7 @@ function jobfail(m) {
   saving.err.textContent = full ? `O ${full[1]} não está vazio. Escolha outro slot, ou "Por cima de outro patch" se quiser apagar o que está lá.` : m.replace(/^erro: /, ''); if (!S.audition) saving.err.textContent += ' Seus ajustes estão guardados; "Ouvir na pedaleira" volta ao vivo.'; saving.upd(); say(''); return true;
 }
 function applied(r) {
-  if (edTone === r.tone) { record(); draw() } const line = `Gravado e conferido no ${r.dest}.`; if (PT) { const x = PT.patches.find(p => p.label === r.dest); if (x) Object.assign(x, {name: r.name, blank: false, chain: planOf()?.blocks.map(b => ({category: b.category, model: b.model})) || x.chain}) }
+  if (edTone === r.tone) { record(); draw() } const line = `Salvo e conferido no ${r.dest}.`; if (PT) { const x = PT.patches.find(p => p.label === r.dest); if (x) Object.assign(x, {name: r.name, blank: false, chain: planOf()?.blocks.map(b => ({category: b.category, model: b.model})) || x.chain}) }
   if (!saving) return say(line); const d = saving.d; d.locked = false; say('');
   const next = (t, f, pri) => el('button', {className: pri ? 'pri' : '', textContent: t, onclick: () => { d.close(); f() }});
   saving.body.replaceChildren(el('p', {className: 'done', textContent: line}), el('p', {className: 'hint', textContent: `${r.name} já está na pedaleira.` + (r.scenes?.length ? ` Nas cenas 2 a 5 também mudou: ${r.scenes.join(', ')}.` : '')}),
@@ -207,7 +220,7 @@ es.addEventListener('message', () => { const o = S.job_result?.out; if (!READY |
 /* redesenha a tela em que voce esta (dados novos, pedaleira ligada ou desligada) */
 function flow() {
   if (!READY) return; lcd(); if (here === 'inicio') home(); else if (here === 'clonar') cloneDraw(); else if (here === 'patches') { patchesDraw(); needPatches() }
-  else if (here === 'gravar') { const t = S.audition && toneBy(S.audition.tone); $('gtone').textContent = t ? toneName(t.name) + (t.plan.source && !draftOf(t) ? '' : ' (ao vivo, com ajustes ainda não gravados no patch)') : 'o patch que estiver na pedaleira'; $('gopen').hidden = !pstat.on && !TONE } else if (here === 'sala') edload();
+  else if (here === 'gravar') { const t = S.audition && toneBy(S.audition.tone); $('gtone').textContent = t ? toneName(t.name) + (t.plan.source && !draftOf(t) ? '' : ' (ao vivo, com ajustes ainda não salvos no patch)') : 'o patch que estiver na pedaleira'; $('gopen').hidden = !pstat.on && !TONE } else if (here === 'sala') edload();
   if (songDlg) tracksDraw(); openBox.d?.fill(); saving?.d.locked || saving?.upd();
 }
 function enter(n, from) { if (n === 'patches') tried = null; if (n === 'sala' && from && from !== 'sala') back = from; if (n !== 'sala') $('refau').pause(); flow() }

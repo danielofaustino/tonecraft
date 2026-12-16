@@ -211,7 +211,7 @@ function draw() {
   if ($('sala').hidden) return; ctl.clear(); bar();
   const row = $('rrow'); $('room').classList.toggle('near', view != null);
   if (!ed?.length) {
-    view = null; $('room').classList.remove('near'); $('rnear').hidden = true; $('rstrip').replaceChildren(); $('rwire').replaceChildren(); closeDrawers();
+    view = null; $('room').classList.remove('near'); $('rnear').hidden = true; $('rstrip').hidden = true; $('rwire').replaceChildren(); closeDrawers();
     const b = (t, f, pri) => el('button', {className: pri ? 'pri' : '', textContent: t, onclick: f});
     row.replaceChildren(el('div', {className: 'rempty'}, ...(ed ? [el('p', {textContent: 'A sala está vazia. Comece pelo amp e depois ponha a caixa e os pedais.'}), b('Pôr um amp', () => shop(null, 0, 'AMP'), 1)]
       : [el('h2', {textContent: 'Qual timbre vai para a sala?'}), el('div', {className: 'row'}, b('Abrir um patch ou timbre', () => openBox(), 1), b('Clonar de um vídeo', () => tab('clonar')), b('Montar do zero', () => newBox()))]))); return;
@@ -221,7 +221,7 @@ function draw() {
     const e = el('div', {className: 'st', tabIndex: 0, role: 'button'}, el('span', {className: 'tag', textContent: s.map(i => title(ed[i])).join(' + ')}), ...s.map(i => gear(i, false, s.length > 1)));
     e.setAttribute('aria-label', `${s.map(i => title(ed[i])).join(' e ')}: chegar perto`); e._s = s; drag(e); return [e, gap(s.at(-1) + 1)];
   }));
-  strip(); near(); fit(); if (!$('rtune').hidden) tunePanel(true);
+  strip(); near(); fit(); if (view != null) row.querySelector(`.g[data-i="${view}"]`).style.visibility = 'hidden'; if (!$('rtune').hidden) tunePanel(true);
 }
 function near() {
   const on = view != null; $('rnear').hidden = !on; if (!on) return $('rhero').replaceChildren();
@@ -229,48 +229,77 @@ function near() {
   $('rprev').disabled = view === 0; $('rnext').disabled = view === ed.length - 1; info();
 }
 function fit() {
-  if ($('sala').hidden || !ed?.length) return; const R = $('room'), row = $('rrow'), W = row.clientWidth, H = R.clientHeight; if (!W) return;
+  if ($('sala').hidden || !ed?.length) return; const R = $('room'), row = $('rrow'), W = row.clientWidth, C = getComputedStyle(row), H = R.clientHeight - parseFloat(C.paddingTop) - parseFloat(C.paddingBottom); if (!W) return;
   R.style.setProperty('--u', 10); const st = [...row.querySelectorAll('.st')], w = st.reduce((a, e) => a + e.offsetWidth, 0) + 32 * (st.length + 1), h = Math.max(...st.map(e => e.offsetHeight));
-  R.style.setProperty('--u', clamp(Math.min(10 * (W - 150 - 10 * (st.length + 1)) / w, 10 * H * .84 / h), 4.2, 15).toFixed(2));
-  const g = $('rhero').firstChild; if (g) { g.style.setProperty('--nu', 10); const X = $('rhero'); g.style.setProperty('--nu', clamp(Math.min(10 * (X.clientWidth - 30) / g.offsetWidth, 10 * (X.clientHeight - 70) / g.offsetHeight), 7, 25).toFixed(2)) }
+  R.style.setProperty('--u', clamp(Math.min(10 * (W - 150 - 10 * (st.length + 1)) / w, 10 * H * .94 / h), 3.4, 15).toFixed(2));
+  const g = $('rhero').firstChild; if (g) { g.style.setProperty('--nu', 10); const X = $('rhero'); g.style.setProperty('--nu', clamp(Math.min(10 * (X.clientWidth - 30) / g.offsetWidth, 10 * (X.clientHeight - 56) / g.offsetHeight), 7, 25).toFixed(2)) }
   wires();
 }
 function wires() {
-  const R = $('room').getBoundingClientRect(), pts = [[34, R.height * .93]];
+  const R = $('room').getBoundingClientRect(), base = R.height - parseFloat(getComputedStyle($('rrow')).paddingBottom) + 4, pts = [[40, base]];
   for (const e of $('rrow').querySelectorAll('.st')) { const r = e.lastChild.getBoundingClientRect(), y = r.bottom - R.top - Math.min(r.height * .3, 70); pts.push([r.left - R.left + 8, y], [r.right - R.left - 8, y]) }
-  pts.push([R.width - 34, R.height * .93]); const on = !!listening(); let h = '';
-  for (let i = 0; i < pts.length; i += 2) { const [a, b] = [pts[i], pts[i + 1]], d = Math.max(24, Math.abs(b[0] - a[0]) * .35), y = Math.max(a[1], b[1]) + d * .7, p = `M${a} C${a[0] + d * .6},${y} ${b[0] - d * .6},${y} ${b}`; h += `<path d="${p}" stroke="#0a0706" stroke-width="7"/><path d="${p}" stroke="${on ? '#f2a541' : '#4d4138'}" stroke-width="2.4"/>` }
+  pts.push([R.width - 40, base]); const on = !!listening(); let h = '';
+  for (let i = 0; i < pts.length; i += 2) { const [a, b] = [pts[i], pts[i + 1]], d = Math.max(24, Math.abs(b[0] - a[0]) * .35), y = Math.max(a[1], b[1]) + d * .7, p = `M${a} C${a[0] + d * .6},${y} ${b[0] - d * .6},${y} ${b}`; h += `<path d="${p}" stroke="#0a0706" stroke-width="7"/><path d="${p}" stroke="${on ? '#ffb340' : '#5a5048'}" stroke-width="2.4"/>` }
   $('rwire').innerHTML = h;
 }
+const DSP = $('rdsp');
 function strip() {
-  $('rstrip').replaceChildren(el('span', {className: 'io', textContent: 'guitarra'}), ...ed.flatMap((b, i) => {
-    const c = el('button', {className: 'c' + (b.off ? ' off' : ''), title: `${CATN[b.category] || b.category}: ${title(b)}`, onclick: () => walk(i)}, svg(b.category, modelOf(b), 30), el('span', {textContent: title(b)})); if (view === i) c.setAttribute('aria-current', true);
-    return [el('i', {className: 'w'}), c];
-  }), el('i', {className: 'w'}), el('span', {className: 'io', textContent: 'saída'}), el('span', {style: 'flex:1'}),
-    ...(view != null ? [el('button', {textContent: 'Ver a sala toda', title: 'Esc', onclick: () => walk(null)})] : []), ...(planOf()?.analysis ? [el('button', {textContent: 'Da gravação', title: 'O que foi medido na música, e como chegar mais perto dela', onclick: () => songPanel($('rsong').hidden)})] : []), el('button', {textContent: 'Ajuste fino', title: 'Diga o que falta no som e deixe a medição girar os knobs', onclick: () => tunePanel($('rtune').hidden)}), el('button', {textContent: '+ Adicionar', disabled: ed.length >= 12, onclick: () => shop(null, view != null ? view + 1 : ed.length)}));
+  const box = $('rstrip'), left = box.querySelector('.chain')?.scrollLeft || 0, bt = (t, title, f, on) => { const b = el('button', {textContent: t, title, onclick: f}); if (on != null) b.setAttribute('aria-pressed', on); return b }; box.hidden = false;
+  const chain = el('div', {className: 'chain'}, ...ed.map((b, i) => {
+    const c = el('button', {className: 'c' + (b.off ? ' off' : ''), title: `${CATN[b.category] || b.category}: ${title(b)}`, onclick: () => walk(i)}, svg(b.category, modelOf(b), 30), el('span', {textContent: title(b)})); if (view === i) c.setAttribute('aria-current', true); return c;
+  }));
+  const add = bt('+ Adicionar', '', () => shop(null, view != null ? view + 1 : ed.length)); add.disabled = ed.length >= 12;
+  box.replaceChildren(chain, el('div', {className: 'acts'}, ...(view != null ? [bt('Ver a sala toda', 'Esc', () => walk(null))] : []), add, DSP,
+    ...(planOf()?.analysis ? [bt('Da gravação', 'O que foi medido na música, e como chegar mais perto dela', () => songPanel($('rsong').hidden), !$('rsong').hidden)] : []), bt('Ajuste fino', 'Diga o que falta no som e deixe a medição girar os knobs', () => tunePanel($('rtune').hidden), !$('rtune').hidden)));
+  const c = chain.querySelector('[aria-current]'); chain.scrollLeft = c ? clamp(left, c.offsetLeft - chain.offsetLeft + c.offsetWidth - chain.clientWidth + 20, c.offsetLeft - chain.offsetLeft - 20) : left;
 }
-/* chegar perto / voltar, com o proprio equipamento crescendo na tela */
+/* ---------- movimento: tudo parte do que esta na tela agora, entao da para mudar de ideia no meio ---------- */
+onframe = () => { if (!$('sala').hidden && view == null && ed?.length) wires() };
+const far = k => $('rrow').querySelector(`.g[data-i="${k}"]`), hero = () => $('rhero').querySelector('.g:not(.ghost)');
+const landing = () => { if (!$('rhero').querySelector('.ghost')) $('rhero').classList.remove('fly') };
+/* muda o layout e faz cada equipamento deslizar de onde estava (o bloco e o mesmo objeto antes e depois) */
+function glide(f, held) {
+  if (!ed) return f();
+  const at = new Map([...$('rrow').querySelectorAll('.st')].map(e => [ed[e._s[0]], [e.getBoundingClientRect(), e]])), h = hero(), hb = h && ed[view], hr = h?.getBoundingClientRect(); f(); if (!ed) return;
+  if (view == null) for (const e of $('rrow').querySelectorAll('.st')) {
+    const o = at.get(ed[e._s[0]]); if (!o) { spring(e, {o: 1, s: 1}, {from: {o: 0, s: .9}}); continue } const old = o[1], mine = old === held?.e; if (old === e) put(e, REST);
+    const b = e.getBoundingClientRect(); if (Math.abs(b.left - o[0].left) > .5 || Math.abs(b.top - o[0].top) > .5 || Math.abs(b.width - o[0].width) > .5) flyFrom(e, o[0], mine ? {damping: held.fast ? .8 : 1, response: .38, velocity: held.v} : {response: .38});
+  } else if (hb && ed[view] === hb) { const n = hero(); if (n === h) put(n, REST); $('rhero').classList.add('fly'); flyFrom(n, hr, {response: .38, done: landing}) }
+}
+/* chegar perto / voltar: o proprio equipamento cresce na tela e volta para o mesmo lugar, mesmo se voce desistir no caminho */
 function walk(i) {
-  if (i === view) return; const far = k => $('rrow').querySelector(`.g[data-i="${k}"]`), was = view;
-  const doit = () => { for (const g of $('rrow').querySelectorAll('.g')) g.style.viewTransitionName = ''; view = i; draw(); if (i == null && was != null) { const g = far(was); if (g) { g.style.viewTransitionName = 'gear'; setTimeout(() => g.style.viewTransitionName = '', 500) } } };
-  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion:reduce)').matches) doit();
-  else { if (was == null && far(i)) far(i).style.viewTransitionName = 'gear'; document.startViewTransition(doit).finished.catch(() => {}) }
+  if (i === view) return; const was = view, old = was != null ? hero() : null, g = was == null ? far(i) : old, r = g?.getBoundingClientRect(), m = g && springs.get(g), v = m ? {x: m.vel.x, y: m.vel.y} : {}; view = i; draw(); const box = $('rhero');
+  if (i == null) { const n = far(was); if (n && r) { const mine = n.closest('.st'); for (const e of $('rrow').querySelectorAll('.st')) if (e !== mine) spring(e, {o: 1}, {from: {o: 0}, response: .3}); mine.style.zIndex = 4; flyFrom(n, r, {response: .36, velocity: v, done: () => mine.style.zIndex = ''}) } return }
+  const n = hero(), dir = i > was ? 1 : -1; box.classList.add('fly');
+  if (was == null) { if (r) flyFrom(n, r, {response: .38, done: landing}); if (!$('room').classList.contains('tuning')) spring($('rinfo'), {x: 0, o: 1}, {from: {x: 60, o: 0}, response: .38}); return }
+  const far2 = box.clientWidth * .45; if (old) { old.classList.add('ghost'); box.append(old); spring(old, {x: -dir * far2, o: 0, s: .9}, {response: .32, done: () => { old.remove(); landing() }}) } spring(n, {x: 0, o: 1, s: 1}, {from: {x: dir * far2, o: 0, s: .9}, response: .36, done: landing});
+}
+$('rhero').onclick = e => { if (e.target === $('rhero')) walk(null) };
+/* gavetas da direita: entram e saem pelo mesmo lado; a fileira se ajeita junto */
+function slide(box, open) {
+  const other = box === $('rtune') ? $('rsong') : $('rtune'), tuning = open || !other.hidden, R = $('room'); if (box.hidden === !open && R.classList.contains('tuning') === tuning) return;
+  const fresh = box.hidden && !box.classList.contains('bye'); glide(() => { box.hidden = !open; R.classList.toggle('tuning', tuning); fit() }); const away = {x: 400, o: calm.matches ? 0 : 1};
+  if (open) { box.classList.remove('bye'); spring(box, {x: 0, o: 1}, {...(fresh ? {from: away} : {}), response: .36}) } else { box.classList.add('bye'); spring(box, away, {response: .3, done: () => box.classList.remove('bye')}) } if (ed?.length) strip();
 }
 function toggle(i) { if (ed[i].off) delete ed[i].off; else ed[i].off = true; commit() }
-function move(s, at) {      // tira o trecho [a..z] e poe antes de `at` (indice de antes de tirar)
-  const a = s[0], n = s.length; if (at >= a && at <= a + n) return; const cut = ed.splice(a, n); for (const b of cut) delete b.slot; ed.splice(at > a ? at - n : at, 0, ...cut); commit();
+function move(s, at, held) {      // tira o trecho [a..z] e poe antes de `at` (indice de antes de tirar)
+  const a = s[0], n = s.length; if (at >= a && at <= a + n) return false; glide(() => { const cut = ed.splice(a, n); for (const b of cut) delete b.slot; ed.splice(at > a ? at - n : at, 0, ...cut); commit() }, held); return true;
 }
 function step(d) { const i = view, j = i + d; if (j < 0 || j >= ed.length) return; [ed[i], ed[j]] = [ed[j], ed[i]]; [ed[i].slot, ed[j].slot] = [ed[j].slot, ed[i].slot]; view = j; commit() }
+/* arrastar: o pedal fica sob o dedo; ao soltar, vai para onde o gesto apontava, com a velocidade da mao */
 function drag(e) {
   e.onpointerdown = ev => {
-    if (ev.button || ev.target.closest('.fs,.stby')) return; const x0 = ev.clientX, y0 = ev.clientY, hit = ev.target.closest('.g'); let on = false, to = null;
-    e.setPointerCapture(ev.pointerId);
+    if (ev.button || ev.target.closest('.fs,.stby')) return; const now = springs.get(e)?.cur || REST, ox = now.x, oy = now.y, x0 = ev.clientX, y0 = ev.clientY, hit = ev.target.closest('.g'), hand = trail(); let on = false, to = null; hand.add(ev);
+    e.setPointerCapture(ev.pointerId); const gaps = [...$('rrow').querySelectorAll('.gap')], aim = x => gaps.reduce((b, g) => { const r = g.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - x); return !b || d < b[0] ? [d, g] : b }, null)[1];
     e.onpointermove = m => {
-      if (!on && Math.hypot(m.clientX - x0, m.clientY - y0) < 9) return; on = true; e.classList.add('drag'); e.style.transform = `translate(${m.clientX - x0}px,${Math.min(0, m.clientY - y0)}px)`;
-      const gs = [...$('rrow').querySelectorAll('.gap')]; to = gs.reduce((b, g) => { const r = g.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - m.clientX); return !b || d < b[0] ? [d, g] : b }, null)[1]; gs.forEach(g => g.classList.toggle('drop', g === to));
+      hand.add(m); const dx = m.clientX - x0, dy = m.clientY - y0; if (!on && Math.hypot(dx, dy) < 9) return; on = true; e.classList.add('drag');
+      const y = oy + dy; put(e, {x: ox + dx, y: y > 0 ? rubber(y, 160) : y}); to = aim(m.clientX); gaps.forEach(g => g.classList.toggle('drop', g === to)); wires();
     };
-    const end = ok => { e.onpointermove = e.onpointerup = e.onpointercancel = null; e.classList.remove('drag'); e.style.transform = ''; to?.classList.remove('drop'); if (!ok) return; if (!on) walk(+(hit?.dataset.i ?? e._s[0])); else if (to) move(e._s, +to.dataset.at) };
-    e.onpointerup = () => end(true); e.onpointercancel = () => end(false);
+    const end = (ok, up) => {
+      e.onpointermove = e.onpointerup = e.onpointercancel = null; to?.classList.remove('drop'); if (ok && !on) return walk(+(hit?.dataset.i ?? e._s[0]));
+      const v = hand.v(up.timeStamp), fast = Math.hypot(v.x, v.y) > 350, t = ok && aim(up.clientX + clamp(project(v.x), -420, 420)); if (!t || !move(e._s, +t.dataset.at, {e, v, fast})) spring(e, {x: 0, y: 0, s: 1}, {velocity: v, damping: fast ? .8 : 1, response: .36}); e.classList.remove('drag');
+    };
+    e.onpointerup = u => end(true, u); e.onpointercancel = u => end(false, u);
   };
   e.onkeydown = ev => { if (ev.target !== e) return; if (ev.key === 'Enter') { ev.preventDefault(); walk(e._s[0]) } if (ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); toggle(e._s[0]) } };
 }
@@ -290,9 +319,9 @@ function info() {
   const i = view, b = ed[i], m = modelOf(b), out = [el('div', {}, el('p', {className: 'hint', textContent: CATN[b.category] || b.category}), el('h2', {textContent: title(b)})), ...(short(m.based_on) && b.category !== 'NAM' ? [el('p', {className: 'hint', textContent: short(m.based_on)})] : [])];
   out.push(el('div', {className: 'acts'}, el('button', {className: b.off ? 'pri' : '', textContent: b.off ? 'Ligar' : 'Desligar', title: 'Barra de espaço', onclick: () => toggle(i)}), el('button', {textContent: 'Trocar…', onclick: () => shop(i)}),
     el('button', {textContent: '← Antes', title: 'Alt + seta', disabled: !i, onclick: () => step(-1)}), el('button', {textContent: 'Depois →', title: 'Alt + seta', disabled: i === ed.length - 1, onclick: () => step(1)}),
-    el('button', {textContent: 'Voltar ao padrão', disabled: !b.knobs.length, onclick: () => { b.knobs = []; delete b.sync; commit() }}), el('button', {textContent: 'Remover', onclick: () => { ed.splice(i, 1); view = null; commit() }})));
+    el('button', {textContent: 'Voltar ao padrão', disabled: !b.knobs.length, onclick: () => { b.knobs = []; delete b.sync; commit() }}), el('button', {textContent: 'Remover', className: 'danger', onclick: () => { const b = ed[i]; ed.splice(i, 1); view = null; commit(); say(`${title(b)} saiu da corrente. Ctrl+Z traz de volta.`) }})));
   if (b.category === 'NAM') {
-    const c = m.nam; if (!c) out.push(el('p', {className: 'warn', textContent: 'Slot sem NAM conhecido. Leia a pedaleira no NAM Manager.'}));
+    const c = m.nam; if (!c) out.push(el('p', {className: 'warn', textContent: 'Slot sem NAM conhecido. Leia a pedaleira na tela NAM.'}));
     else {
       if (c.calibrated) out.push(el('p', {className: 'okk', textContent: `Captura calibrada (${br(c.input_dbu)} dBu): Input sugerido ${br(c.input)} dB.`}));
       for (const w of c.warn) out.push(el('p', {className: 'warn', textContent: w}));
@@ -304,7 +333,7 @@ function info() {
   for (const p of times(b)) {
     const ms = val(b, p), sy = synced(b, p), n = sy ? null : nearest(ms), tag = sy ? null : b.sync?.[p.i];
     out.push(el('div', {}, el('h3', {textContent: sy ? `${p.name === 'Time' ? 'Eco' : p.name}: no andamento da pedaleira (Sync)` : `${p.name === 'Time' ? 'Eco' : p.name}: ${br(ms, 0)} ms` + (tag ? ` = ${noteName(tag)}` : n ? ` ≈ ${noteName(n.n)} (${n.off > 0 ? '+' : ''}${br(n.off)}%)` : '')}),
-      bpm ? el('div', {className: 'notes'}, ...Object.keys(NOTE).map(k => { const x = el('button', {textContent: k, title: `${noteName(k)}: ${br(noteMs(k), 0)} ms`, onclick: () => setNote(i, p, k)}); x.setAttribute('aria-pressed', tag === k); return x })) : el('p', {className: 'hint', textContent: 'Preencha o BPM lá em cima (ou marque no Tap) para escolher o eco em notas.'})));
+      bpm ? el('div', {className: 'notes'}, ...Object.keys(NOTE).map(k => { const x = el('button', {textContent: k, title: `${noteName(k)}: ${br(noteMs(k), 0)} ms`, onclick: () => setNote(i, p, k)}); x.setAttribute('aria-pressed', tag === k); return x })) : el('button', {textContent: 'Definir o BPM para usar notas…', onclick: e => tempo(e.currentTarget)})));
   }
   out.push(...sceneInfo(b));
   if (b.why) out.push(el('div', {}, el('h3', {textContent: 'Por que está aqui'}), el('p', {className: 'hint', textContent: b.why + (b.confidence != null ? ` (confiança ${br(b.confidence, 2)})` : '')})));
@@ -325,12 +354,11 @@ function applyCard(b, c) { const put = (i, name, v) => { const k = b.knobs.find(
 /* ---------- escolher equipamento ---------- */
 function shop(i, at, start) {
   if (!CAT) return; if (i == null && ed.length >= 12) return say('A Ampero tem 12 blocos por patch.', 1);
-  const cur = i != null ? ed[i] : null, from = document.activeElement; let c = cur?.category || start || 'DRV';
-  const shade = el('div', {className: 'shade'}), q = el('input', {type: 'text', className: 'grow', placeholder: 'Buscar por nome ou equipamento real (Tube Screamer, AC30…)'}), cats = el('div', {className: 'cats'}), gr = el('div', {className: 'gr'});
-  const close = () => { shade.remove(); box.remove(); if (from?.isConnected) from.focus() };
+  const cur = i != null ? ed[i] : null; let c = cur?.category || start || 'DRV';
+  const q = el('input', {type: 'text', className: 'grow', placeholder: 'Buscar por nome ou equipamento real (Tube Screamer, AC30…)'}), cats = el('div', {className: 'cats'}), gr = el('div', {className: 'gr'});
   const take = (c, m) => {
-    close(); const b = {category: c, model: m.name, knobs: []}; if (m.nam) applyCard(b, m.nam);
-    if (cur) { if (cur.category === c && cur.model === m.name) return; if (cur.off) b.off = true; b.slot = cur.slot; ed[i] = b } else { ed.splice(at, 0, b); view = at } commit();
+    d.close(); const b = {category: c, model: m.name, knobs: []}; if (m.nam) applyCard(b, m.nam);
+    if (cur) { if (cur.category === c && cur.model === m.name) return; if (cur.off) b.off = true; b.slot = cur.slot; ed[i] = b; commit() } else if (view == null) glide(() => { ed.splice(at, 0, b); commit() }); else { ed.splice(at, 0, b); view = at; commit() }
   };
   const fill = () => {
     const f = q.value.trim().toLowerCase(); cats.replaceChildren(...Object.keys(CATN).filter(k => CAT[k]).map(k => { const b = el('button', {textContent: CATN[k], onclick: () => { c = k; q.value = ''; fill() }}); b.setAttribute('aria-pressed', !f && k === c); return b }));
@@ -339,9 +367,7 @@ function shop(i, at, start) {
       ...(m.nam ? [el('small', {className: m.nam.calibrated ? 'cal' : '', textContent: (m.nam.calibrated ? 'calibrado' : 'sem calibração') + (m.nam.full_rig ? ' · com caixa' : '')})] : []))));
     if (!list.length) gr.textContent = 'Nada com esse nome.'; gr.scrollTop = 0;
   };
-  const box = el('div', {className: 'shop', role: 'dialog'}, el('header', {}, el('b', {textContent: cur ? `Trocar ${title(cur)}` : 'Adicionar'}), q, el('button', {textContent: 'Fechar', onclick: close})), cats, gr);
-  box.setAttribute('aria-modal', true); box.setAttribute('aria-label', cur ? 'Trocar equipamento' : 'Adicionar equipamento'); shade.onclick = close; q.oninput = fill; box.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') close() };
-  document.body.append(shade, box); fill(); q.focus();
+  const d = dialog(cur ? `Trocar ${title(cur)}` : 'Adicionar', 'shop', cats, gr); d.head.insertBefore(q, d.head.lastChild); q.setAttribute('aria-label', 'Buscar equipamento'); q.oninput = fill; fill(); q.focus();
 }
 
 /* ---------- ajuste fino: voce diz o que falta, a pedaleira mede cada knob, o resultado vira a outra versao ---------- */
@@ -349,7 +375,7 @@ const WANT = [['grave', 'Grave', 'menos peso', 'mais peso'], ['corpo', 'Corpo', 
   ['presenca', 'Ataque', 'menos áspero', 'corta mais'], ['brilho', 'Brilho', 'mais escuro', 'mais aberto'], ['saturacao', 'Drive', 'mais limpo', 'mais saturado']];
 const want = {}; let tuned = null, tuneTake = null;
 function tunePanel(open = !$('rtune').hidden) {
-  const box = $('rtune'), busy = !!S.job, was = box.hidden; box.hidden = !open || !ed?.length; if (!box.hidden) songPanel(false); $('room').classList.toggle('tuning', !box.hidden || !$('rsong').hidden); if (was !== box.hidden) fit(); if (box.hidden) return;
+  const box = $('rtune'), busy = !!S.job; open = !!(open && ed?.length); if (open) songPanel(false); slide(box, open); if (!open) return;
   if (tuned && tuned.tone !== edTone) tuned = null;
   if (tuneTake === null) tuneTake = lib.takes[0] || '';
   const asked = WANT.some(([k]) => want[k]);
@@ -372,8 +398,7 @@ function tunePanel(open = !$('rtune').hidden) {
 }
 /* o que veio da musica: medidas, posicao da guitarra, avisos e a busca por reamp */
 function songPanel(open) {
-  const box = $('rsong'), was = box.hidden, t = toneBy(edTone), a = t?.plan.analysis; box.hidden = !open || !a;
-  if (!box.hidden) $('rtune').hidden = true; $('room').classList.toggle('tuning', !box.hidden || !$('rtune').hidden); if (was !== box.hidden) fit(); if (box.hidden) { $('refau').pause(); return }
+  const box = $('rsong'), t = toneBy(edTone), a = t?.plan.analysis; open = !!(open && a); if (open) slide($('rtune'), false); slide(box, open); if (!open) { $('refau').pause(); return }
   const g = t.plan.guitar, src = '/media/guitar/' + encodeURIComponent(edTone), p = (c, t) => el('p', {className: c, textContent: t}); if ($('refau').dataset.t !== edTone) { $('refau').dataset.t = edTone; $('refau').src = src }
   $('plan').replaceChildren(p('hint', 'Acima, a guitarra separada da música: toque e compare de ouvido.'),
     p('', `Ganho ${({clean: 'limpo', crunch: 'crunch', drive: 'drive'})[a.gain] || a.gain} (confiança ${a.gain_confidence}), ${a.delay_ms ? `eco de ${br(a.delay_ms, 0)} ms` : 'sem eco detectado'}${a.reverb?.rt60 ? `, reverb de ~${br(a.reverb.rt60)} s` : ''}${a.bpm ? `, ${br(a.bpm)} BPM` : ''}.`),
@@ -381,7 +406,7 @@ function songPanel(open) {
     p('hint', 'A análise não mede modulação (chorus, phaser, flanger), wah, o microfone exato nem o captador. Se você ouvir algo disso na música, ponha na Sala.'));
   $('nocabs').hidden = !!lib.cabs; mres(t.plan.match);
 }
-const closeDrawers = () => { songPanel(false); $('rtune').hidden = true; $('room').classList.remove('tuning') };
+const closeDrawers = () => { songPanel(false); slide($('rtune'), false) };
 function progress() { if (S.job && $('tuneprog')) $('tuneprog').textContent = S.job + (S.progress ? ': ' + S.progress : '…') }
 function tuneResult(r) {
   const label = k => WANT.find(w => w[0] === k)?.[1] || k, box = el('div', {className: 'tres'}), sign = v => (v > 0 ? '+' : '') + br(v);
@@ -407,25 +432,31 @@ function tuneDone(r) {
 /* ---------- barra ---------- */
 function bar() {
   const l = !!listening(), h = hist[ab.cur]; $('abA').setAttribute('aria-pressed', ab.cur === 'A'); $('abB').setAttribute('aria-pressed', ab.cur === 'B'); $('rundo').disabled = !(h?.at > 0); $('rredo').disabled = !(h && h.at < h.list.length - 1);
-  $('rlisten').classList.toggle('on', l); $('rlisten').lastChild.textContent = l ? `Ao vivo no ${S.audition.slot} (parar)` : 'Ouvir na pedaleira'; $('room').classList.toggle('live', l);
-  if (document.activeElement !== $('rbpm')) $('rbpm').value = bpm ?? ''; $('rfind').hidden = !!bpm || !lib.tracks.includes(edTone + '.wav');
+  $('rlisten').classList.toggle('on', l); $('rlisten').lastChild.textContent = l ? `Ao vivo no ${S.audition.slot} · parar` : 'Ouvir na pedaleira'; $('room').classList.toggle('live', l);
+  if (document.activeElement !== $('rbpm')) $('rbpm').value = bpm ?? ''; $('btempo').textContent = bpm ? `${br(bpm)} BPM` : 'BPM'; $('btempo').disabled = !ed?.length; $('rfind').hidden = !!bpm || !lib.tracks.includes(edTone + '.wav');
   const s = ed && planOf()?.source; $('rname').firstChild.textContent = ed ? toneName(edTone) : 'Abrir um timbre'; $('rname').lastChild.textContent = ed ? toneFrom(toneBy(edTone)) : 'patch, clonado ou do zero';
-  $('rsave').disabled = !ed?.length; $('rsave').textContent = s ? `Gravar no ${s.patch}…` : 'Gravar patch…'; for (const b of ['rlisten', 'abA', 'abB']) $(b).disabled = !ed?.length || b === 'rlisten' && !!S.job;
-  const t = ed && CAT ? ed.reduce((a, b) => a + (CAT[b.category]?.dsp ?? .05), 0) : 0; $('rdsp').className = 'dsp' + (t > 1 ? ' over' : t > .85 ? ' hot' : ''); $('rdsp').querySelector('i').style.width = Math.min(100, t * 100) + '%'; $('rdsp').querySelector('b').textContent = `${Math.round(t * 100)}%` + (t > 1 ? ' não cabe' : '');
+  $('rsave').disabled = !ed?.length; $('rsave').textContent = s ? `Salvar no ${s.patch}…` : 'Salvar…'; for (const b of ['rlisten', 'abA', 'abB']) $(b).disabled = !ed?.length || b === 'rlisten' && !!S.job;
+  const t = ed && CAT ? ed.reduce((a, b) => a + (CAT[b.category]?.dsp ?? .05), 0) : 0; DSP.className = 'dsp' + (t > 1 ? ' over' : t > .85 ? ' hot' : ''); DSP.firstElementChild.style.setProperty('--v', Math.min(100, t * 100)); DSP.lastElementChild.textContent = t > 1 ? `DSP ${Math.round(t * 100)}%: não cabe` : `DSP ${Math.round(t * 100)}%`;
 }
 function setBpm(v) { v = clamp(Math.round(v * 10) / 10, 30, 300); if (!Number.isFinite(v) || !ed) return; bpm = v; for (const b of ed) for (const p of times(b)) if (b.sync?.[p.i]) { const ms = noteMs(b.sync[p.i]), k = b.knobs.find(k => k.index === p.i); if (ms >= p.min && ms <= p.max && k) k.value = snap(p, ms); else delete b.sync[p.i] } commit() }
+/* o andamento abre ao lado de quem pediu: o botao da barra ou o painel do delay */
+let tempoBy = $('btempo'); const tempo = by => { tempoBy = by; $('ptempo').showPopover(); $('rbpm').focus() };
+$('ptempo').addEventListener('beforetoggle', e => {
+  if (e.newState !== 'open') return tempoBy = $('btempo'); const p = $('ptempo'), r = tempoBy.getBoundingClientRect(), w = 290, h = 200, mid = r.left + r.width / 2, x = clamp(mid - w / 2, 12, innerWidth - w - 12), up = r.bottom + h > innerHeight;
+  Object.assign(p.style, {left: x + 'px', top: up ? 'auto' : r.bottom + 12 + 'px', bottom: up ? innerHeight - r.top + 10 + 'px' : 'auto'}); p.style.setProperty('--ox', mid - x + 'px'); p.style.setProperty('--oy', up ? '100%' : '0');
+});
 let rt = []; function rtap() { const n = performance.now(); if (rt.length && n - rt.at(-1) > 2200) rt = []; rt.push(n); rt = rt.slice(-9); if (rt.length > 2) setBpm(60000 / ((rt.at(-1) - rt[0]) / (rt.length - 1))) }
 const listen = () => { if (listening()) return go('tone/stop'); if (!ed?.length) return say('Ponha ao menos um bloco antes de ouvir.', 1); clearTimeout(saveT); unsaved = null; whole = false; pend.clear(); go('tone/listen', clone(payload())) };
 $('rlisten').onclick = listen;
 /* sair da sala: salva o que falta no computador e volta para a tela de onde voce veio */
-const leave = async () => { const p = planOf(), n = ed && p?.source ? delta().list.length : 0; await flush(); tab(back); if (n) say(`Seus ajustes no ${p.source.patch} ficaram guardados no computador. Para ficarem na pedaleira, grave o patch na Sala.`) };
+const leave = async () => { const p = planOf(), n = ed && p?.source ? delta().list.length : 0; await flush(); tab(back); if (n) say(`Seus ajustes no ${p.source.patch} ficaram guardados no computador. Para ficarem na pedaleira, salve o patch na Sala.`) };
 $('rback').onclick = leave; $('rsave').onclick = () => saveBox(); $('rname').onclick = () => openBox(); $('songx').onclick = () => songPanel(false);
 $('abA').onclick = () => pickAB('A'); $('abB').onclick = () => pickAB('B'); $('abeq').onclick = level; $('rundo').onclick = () => undo(-1); $('rredo').onclick = () => undo(1);
 $('rbpm').onchange = () => { if ($('rbpm').value) setBpm(+$('rbpm').value) }; $('rtap').onpointerdown = e => { e.preventDefault(); rtap() }; $('rtap').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); rtap() } };
-$('rfind').onclick = async () => { const b = $('rfind'); b.disabled = true; b.textContent = 'Ouvindo…'; try { setBpm((await post('tempo', {track: edTone + '.wav'})).bpm) } catch (e) { say(e.message, 1) } finally { b.disabled = false; b.textContent = 'Da música' } };
+$('rfind').onclick = async () => { const b = $('rfind'); b.disabled = true; b.textContent = 'Ouvindo…'; try { setBpm((await post('tempo', {track: edTone + '.wav'})).bpm) } catch (e) { say(e.message, 1) } finally { b.disabled = false; b.textContent = 'Medir na música' } };
 $('rprev').onclick = () => walk(view - 1); $('rnext').onclick = () => walk(view + 1);
 addEventListener('keydown', e => {
-  if ($('sala').hidden || document.querySelector('.shop,.dlg') || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !ed) return; const k = e.key.toLowerCase(), btn = e.target.tagName === 'BUTTON';
+  if ($('sala').hidden || document.querySelector('.dlg:not(.bye)') || $('ptempo').matches(':popover-open') || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !ed) return; const k = e.key.toLowerCase(), btn = e.target.tagName === 'BUTTON';
   if ((e.ctrlKey || e.metaKey) && k === 'z') undo(e.shiftKey ? 1 : -1); else if (e.ctrlKey || e.metaKey) return;
   else if (e.altKey && view != null && (k === 'arrowleft' || k === 'arrowright')) step(k === 'arrowleft' ? -1 : 1);
   else if (k === 'arrowleft' && view > 0) walk(view - 1); else if (k === 'arrowright' && view != null && view < ed.length - 1) walk(view + 1);
@@ -437,7 +468,7 @@ let was = null, pk = -120, prevJob = null, resend = false, seenTune = null;
 es.addEventListener('message', () => {
   const l = S.levels || {}; hear(l);
   // qualquer tarefa na pedaleira recarrega o patch: o timbre que estava tocando volta inteiro
-  if (prevJob && !S.job) { if (!/^(Montando|Voltando|Gravando na Ampero|Abrindo o patch)/.test(prevJob)) resend = true; const r = S.job_result?.out?.tune; if (r && seenTune !== S.jid) { seenTune = S.jid; tuneDone(r) } else tunePanel() }
+  if (prevJob && !S.job) { if (!/^(Montando|Voltando|Salvando na Ampero|Abrindo o patch)/.test(prevJob)) resend = true; const r = S.job_result?.out?.tune; if (r && seenTune !== S.jid) { seenTune = S.jid; tuneDone(r) } else tunePanel() }
   else if (!prevJob && S.job) tunePanel(); else progress();
   prevJob = S.job; if (resend && !S.job && ed) { resend = false; if (listening()) { whole = true; pump() } } if ($('sala').hidden) return; const on = !!listening(); if (on !== was) { was = on; bar(); if (ed?.length) wires() }
   for (const [id, k] of [['vin', 'dry'], ['vout', 'wet']]) $(id).style.clipPath = `inset(${100 - clamp(((l[k] ?? -180) + 60) / 60, 0, 1) * 100}% 0 0 0)`;

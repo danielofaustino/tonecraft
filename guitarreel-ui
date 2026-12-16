@@ -744,7 +744,7 @@ def api(path, b):
             r = json.loads(line[9:])
             if r.get("slot"): bump(audition={"tone": r["tone"], "slot": r["slot"], "start": r["start"]})
             return {"applied": r}
-        job("Gravando na Ampero" if b.get("write") else "Simulando", [ROOT / "guitartone", "apply", plan, dest, name, *flags], applied,
+        job("Salvando na Ampero" if b.get("write") else "Simulando", [ROOT / "guitartone", "apply", plan, dest, name, *flags], applied,
             cancellable=not b.get("write"))        # interromper SysEx no meio pode travar a pedaleira
     else: raise Fail("rota desconhecida")
     return {"ok": True}
