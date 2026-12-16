@@ -153,21 +153,21 @@ async function tryNam(n, v) {
 }
 
 /* ---------- gravar na pedaleira ---------- */
-/* o que muda no patch original, em palavras, e quais knobs vao apagar a diferenca entre as cenas */
+/* o que muda no patch original, em palavras, e o que nao muda nas cenas com ajuste proprio */
 function delta() {
-  const s = planOf()?.source, list = [], spread = []; if (!s || !ed) return {list, spread}; const base = s.blocks, at = n => base.find(a => a.slot === n), is = (a, b) => a && b && a.category === b.category && a.model === b.model, left = base.filter(a => !is(a, ed.find(b => b.slot === a.slot)));
+  const s = planOf()?.source, list = [], stay = []; if (!s || !ed) return {list, stay}; const base = s.blocks, at = n => base.find(a => a.slot === n), is = (a, b) => a && b && a.category === b.category && a.model === b.model, left = base.filter(a => !is(a, ed.find(b => b.slot === a.slot)));
   for (const b of ed) {
     const a = at(b.slot);
     if (!is(a, b)) { const i = left.findIndex(x => is(x, b)); list.push(i >= 0 ? `${title(b)} mudou de lugar` : `entrou ${title(b)}`); if (i >= 0) left.splice(i, 1); continue }
-    for (const p of modelOf(b).params) { const x = a.knobs.find(k => k.index === p.i)?.value ?? p.def, y = val(b, p); if (Math.abs(x - y) < .005) continue; list.push(`${title(b)}, ${p.name}: ${fmt(a, p, x)} → ${fmt(b, p, y)}`); const v = a.scenes?.[p.i]; if (v) spread.push(`${title(b)}, ${p.name}`) }
-    if (!!a.off !== !!b.off) { const one = new Set(s.powers.map(r => r[a.slot])).size > 1; list.push(`${title(b)} ${b.off ? 'desligado' : 'ligado'}${one ? ' só na cena 1' : ''}`) }
+    for (const p of modelOf(b).params) { const x = a.knobs.find(k => k.index === p.i)?.value ?? p.def, y = val(b, p); if (Math.abs(x - y) < .005) continue; list.push(`${title(b)}, ${p.name}: ${fmt(a, p, x)} → ${fmt(b, p, y)}`); const own = a.own ? a.own[p.i] || [] : a.scenes?.[p.i] ? ownOf(a.scenes[p.i]) : []; if (own.length) stay.push(`${title(b)}, ${p.name} (${sceneN(own)})`) }
+    if (!!a.off !== !!b.off) { const own = ownOf(s.powers.map(r => r[a.slot]), a.own_on); list.push(`${title(b)} ${b.off ? 'desligado' : 'ligado'}`); if (own.length) stay.push(`${title(b)} ligado ou desligado (${sceneN(own)})`) }
   }
   for (const a of left) list.push(`saiu ${title(a)}`);
-  return {list, spread};
+  return {list, stay};
 }
 const ascii = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^ -~]/g, '').replace(/^[^A-Za-z0-9]+/, '').slice(0, 16).trim();
 function saveBox() {
-  if (!ed?.length) return; const plan = planOf(), s = plan.source, {list, spread} = delta(), dsp = ed.reduce((a, b) => a + (CAT[b.category]?.dsp ?? .05), 0);
+  if (!ed?.length) return; const plan = planOf(), s = plan.source, {list, stay} = delta(), dsp = ed.reduce((a, b) => a + (CAT[b.category]?.dsp ?? .05), 0);
   const name = el('input', {type: 'text', maxLength: 16, value: ascii(s?.name || (plan.strategy === 'novo' ? plan.name : plain(edTone).split(' - ').at(-1)))}); let mode = s ? 'same' : 'free';
   const free = el('select', {}, ...lib.blank.map(x => el('option', {value: x, textContent: x}))), over = el('input', {type: 'text', size: 7, placeholder: 'A12-3', maxLength: 5}), sure = el('input', {type: 'checkbox'}), who = el('span', {className: 'mut'}), err = el('p', {className: 'bad', hidden: true}), ok = el('button', {className: 'pri big'}), note = el('div');
   if (plan.dest && !lib.blank.includes(plan.dest)) free.prepend(el('option', {value: plan.dest, textContent: plan.dest})); free.value = plan.dest || lib.blank.at(-1) || ''; free.setAttribute('aria-label', 'Slot vazio'); over.setAttribute('aria-label', 'Patch que será substituído');
@@ -178,7 +178,7 @@ function saveBox() {
     const x = PT?.patches.find(p => p.label === dest()), full = /^A([1-9]|[1-5]\d|60)-[1-5]$/.test(dest()); sureL.hidden = mode !== 'over' || !full; who.textContent = ` Apagar o que está no ${dest()}${x ? ` (${x.blank ? 'vazio' : x.name || x.backup_name})` : ''}`; free.disabled = mode !== 'free'; over.disabled = mode !== 'over';
     ok.textContent = mode === 'same' ? `Atualizar o ${s.patch}` : full ? `Salvar no ${dest()}` : 'Salvar'; ok.disabled = !!S.job || !pstat.on || !full || !ascii(name.value) || mode === 'over' && !sure.checked;
     note.replaceChildren(...(pstat.on ? [] : [el('p', {className: 'bad', textContent: 'A pedaleira está desligada ou sem o cabo USB. Ligue para salvar; seus ajustes já estão guardados no computador.'})]),
-      ...(spread.length ? [el('p', {className: 'care', textContent: `Estes knobs tinham um valor em cada cena e vão ficar iguais nas 5: ${spread.join('; ')}. Se você usa as outras cenas, salve como cópia num slot vazio.`})] : []), ...(dsp > 1 ? [el('p', {className: 'care', textContent: `O DSP estimado passa de 100% (${Math.round(dsp * 100)}%): a pedaleira pode recusar algum bloco. A conferência avisa se isso acontecer.`})] : []));
+      ...(stay.length ? [el('p', {className: 'care', textContent: `Estas cenas têm ajuste próprio e continuam com o som de antes: ${stay.join('; ')}. Para mudar nelas, use a própria pedaleira.`})] : []), ...(dsp > 1 ? [el('p', {className: 'care', textContent: `O DSP estimado passa de 100% (${Math.round(dsp * 100)}%): a pedaleira pode recusar algum bloco. A conferência avisa se isso acontecer.`})] : []));
   };
   const body = el('div', {className: 'in'}, el('label', {}, 'Nome do patch (até 16, sem acento)', name), el('div', {className: 'wheres', role: 'radiogroup'},
     ...(s ? [radio('same', `Atualizar o ${s.patch} (${s.name || 'sem nome'})`, hint(list.length ? 'Muda só isto; cenas, footswitches e o resto do patch continuam iguais:' : 'Nada mudou no som; salva só o nome.'), ...(list.length ? [el('ul', {}, ...list.slice(0, 7).map(t => el('li', {textContent: t})), ...(list.length > 7 ? [el('li', {textContent: `e mais ${list.length - 7}`})] : []))] : []))] : []),
@@ -198,7 +198,7 @@ function applied(r) {
   if (edTone === r.tone) { record(); draw() } const line = `Salvo e conferido no ${r.dest}.`; if (PT) { const x = PT.patches.find(p => p.label === r.dest); if (x) Object.assign(x, {name: r.name, blank: false, chain: planOf()?.blocks.map(b => ({category: b.category, model: b.model})) || x.chain}) }
   if (!saving) return say(line); const d = saving.d; d.locked = false; say('');
   const next = (t, f, pri) => el('button', {className: pri ? 'pri' : '', textContent: t, onclick: () => { d.close(); f() }});
-  saving.body.replaceChildren(el('p', {className: 'done', textContent: line}), el('p', {className: 'hint', textContent: `${r.name} já está na pedaleira.` + (r.scenes?.length ? ` Nas cenas 2 a 5 também mudou: ${r.scenes.join(', ')}.` : '')}),
+  saving.body.replaceChildren(el('p', {className: 'done', textContent: line}), el('p', {className: 'hint', textContent: `${r.name} já está na pedaleira.` + (r.scenes?.length ? ` Com ajuste próprio, ficou como estava: ${r.scenes.join('; ')}.` : '')}),
     el('div', {className: 'row'}, next('Continuar na Sala', () => {}, 1), next('Abrir outro timbre', () => openBox()), next('Gravar um vídeo tocando', () => { const t = trackOf(toneBy(r.tone) || {}); if (t) $('track').value = t; tab('gravar') })));
   saving.body.querySelector('button').focus();
 }

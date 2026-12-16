@@ -339,15 +339,18 @@ function info() {
   if (b.why) out.push(el('div', {}, el('h3', {textContent: 'Por que está aqui'}), el('p', {className: 'hint', textContent: b.why + (b.confidence != null ? ` (confiança ${br(b.confidence, 2)})` : '')})));
   $('rinfo').replaceChildren(...out);
 }
-/* patch da pedaleira: a Sala mostra a cena 1; diz o que as outras cenas tem de diferente neste bloco */
+/* patch da pedaleira: a Sala mostra a cena 1; diz o que as outras cenas tem de diferente neste bloco.
+   Cena com ajuste proprio fica como esta ao salvar; as outras acompanham a cena 1 (planos antigos nao dizem quais: compara os valores) */
+const ownOf = (v, own) => own || v.flatMap((x, i) => x !== v[0] ? [i + 1] : []), inWords = a => a.length < 2 ? `${a}` : a.slice(0, -1).join(', ') + ' e ' + a.at(-1), sceneN = a => (a.length > 1 ? 'nas cenas ' : 'na cena ') + inWords(a);
 function sceneInfo(b) {
   const s = planOf()?.source, a = s?.blocks.find(a => a.slot === b.slot && a.category === b.category && a.model === b.model); if (!a) return [];
   const on = s.powers.map(r => r[a.slot]), ps = modelOf(b).params, ks = Object.entries(a.scenes || {}).map(([i, v]) => [ps.find(p => p.i === +i), v]).filter(x => x[0]), out = [];
-  if (!ks.length && new Set(on).size === 1) return out;
-  if (new Set(on).size > 1) out.push(el('p', {className: 'hint'}, 'Ligado nas cenas: ', el('b', {textContent: on.flatMap((v, i) => v ? [i + 1] : []).join(', ') || 'nenhuma'}), '. Ligar ou desligar aqui muda só a cena 1.'));
+  const onOwn = ownOf(on, a.own_on), knob = (a.exp || []).map(i => ps.find(p => p.i === i)?.name).filter(Boolean), ride = knob.length ? [el('div', {}, el('h3', {textContent: 'Pedal de expressão'}), el('p', {className: 'hint', textContent: `${knob.join(', ')} está no pedal de expressão. Aqui aparece o valor salvo no patch; quem manda no som é a posição do pedal.`}))] : [];
+  if (!ks.length && new Set(on).size === 1) return ride;
+  if (new Set(on).size > 1) out.push(el('p', {className: 'hint'}, 'Ligado nas cenas: ', el('b', {textContent: on.flatMap((v, i) => v ? [i + 1] : []).join(', ') || 'nenhuma'}), onOwn.length ? `. Ligar ou desligar aqui não mexe ${sceneN(onOwn)}, que ${onOwn.length > 1 ? 'têm' : 'tem'} ajuste próprio.` : '.'));
   if (ks.length) out.push(el('table', {className: 'scenes'}, el('tr', {}, el('th'), ...[1, 2, 3, 4, 5].map(n => el('th', {textContent: n}))), ...ks.slice(0, 8).map(([p, v]) => el('tr', {}, el('td', {textContent: p.name}), ...v.map(x => el('td', {className: x !== v[0] ? 'dif' : '', textContent: isSwitch(p) ? fmt({...b, knobs: []}, p, x) : br(x)}))))),
-    el('p', {className: 'hint', textContent: 'Girar um destes knobs vale para as 5 cenas: a pedaleira só aceita edição pela cena 1.'}));
-  return [el('div', {}, el('h3', {textContent: 'Muda por cena'}), ...out)];
+    el('p', {className: 'hint', textContent: 'Girar um destes knobs muda a cena 1 e as que têm o mesmo valor dela. As destacadas têm valor próprio e ficam como estão.'}));
+  return [...ride, el('div', {}, el('h3', {textContent: 'Muda por cena'}), ...out)];
 }
 function applyCard(b, c) { const put = (i, name, v) => { const k = b.knobs.find(k => k.index === i); if (k) k.value = v; else b.knobs.push({index: i, name, value: v}) }; if (c.calibrated) put(0, 'Input', c.input); if (c.output != null) put(1, 'Output', c.output) }
 

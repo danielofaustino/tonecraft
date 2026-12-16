@@ -82,6 +82,10 @@ Their audio files are **not** something we copy out or ship:
 |---|---|
 | 300 patches, 12 slots (2 chains x 6), 5 scenes; native file `.prst` (format undocumented; we use the SysEx image instead) | vendor |
 | Reading a patch over SysEx **selects** it (unsaved edits are lost) | measured |
+| Scenes: for every knob and every block on/off the patch image holds one byte of "follow" flags, bit n = scene n+1 follows scene 1. On/off flags at 6343 + slot, knob flags at 6355 + 25 x slot + knob | measured 2026-12-16 (on/off: 5214 of 5214 followers equal scene 1; knobs: 25951 equal, 484 differ, all of them Volume) |
+| `param` and `powers` change the edit buffer of one scene only; on **save**, every scene that follows scene 1 receives its value and scenes with their own value keep it. `powers` for a follower scene is lost on save | measured 2026-12-16 |
+| Changing or removing the model of a slot clears its own-value flags: all 5 scenes follow again | measured 2026-12-16 |
+| Volume on the expression pedal: reading a patch returns the pedal position in scene 1 (0 with the heel down) and the stored value in the follower scenes. Saving as is writes the pedal position to all of them, so `apply` sends the stored value first | measured 2026-12-16 (that the pedal is the cause: owner's check on the same day, not logged) |
 | A patch named "Empty" can hold content; `apply` checks the 12 slots | measured |
 | Chain order we generate: Comp -> Drive -> Amp/NAM -> Cab/IR -> EQ -> Mod -> Delay -> Reverb | design |
 | Two strategies: **blocks** (Hotone amp + cab) and **nam** (NAM A2 + cab/IR + Ampero FX) | design |

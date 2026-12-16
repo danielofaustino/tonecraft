@@ -762,27 +762,43 @@ def same_model(a, b):
     return bool(a and b and (a["category"], a["model"]) == (b["category"], b["model"]))
 
 
-def scene_rows(src, blocks):
-    """Liga/desliga das 5 cenas para `blocks`, partindo do patch original. Bloco igual em todas as cenas muda em todas;
-    bloco que cada cena usa de um jeito muda so na cena 1 (a que a Sala mostra)."""
-    base, new = ({b["slot"]: b for b in x} for x in (src["blocks"], blocks))
-    rows = [list(map(int, r)) for r in src["powers"]]
-    for s in range(12):
-        a, b = base.get(s), new.get(s)
-        if not a and not b: continue            # slot vazio: fica como estava
-        if not b: col = [0] * 5
-        elif not a: col = [int(not b.get("off"))] * 5
-        else:
-            col = [r[s] for r in rows]; on = int(not b.get("off"))
-            if on != col[0]: col = [on] * 5 if len(set(col)) == 1 else [on, *col[1:]]
-        for r, v in zip(rows, col): r[s] = v
-    return rows
+# Cenas (medido na V1.7.0 em 2026-12-16, ver docs/device.md): o patch guarda, para cada knob e cada liga/desliga, um byte em que
+# o bit da cena diz "acompanha a cena 1". Ao salvar, quem acompanha recebe o valor da cena 1; quem tem valor proprio fica como esta.
+FOLLOW_ON, FOLLOW_KNOB, KNOBS = 6343, 6355, 25
 
 
-def changes(old, new, src=None):
+def own_scenes(raw, slot, index=None):
+    """Cenas (2 a 5) com ajuste proprio neste knob; sem index, no liga/desliga do bloco."""
+    m = raw[FOLLOW_ON + slot if index is None else FOLLOW_KNOB + KNOBS * slot + index]
+    return [i + 1 for i in range(1, 5) if not m >> i & 1]
+
+
+def ridden(raw):
+    """Knobs que o pedal de expressao esta segurando num patch GUARDADO: {(slot, codigo, index): valor guardado}. A leitura traz na cena 1
+    a posicao do pedal; o valor guardado aparece nas cenas que acompanham a 1. Nao serve para um buffer com edicoes (la a diferenca e a edicao)."""
+    from ampero2 import patch
+    cat, img, out = catalog(), patch.parse_image(raw), {}
+    for s, code in enumerate(img.slot_codes):
+        m = cat.by_code(code) if code is not None else None
+        for p in m.params if m else ():
+            own = own_scenes(raw, s, p.index); v = [float(img.param(i, s, p.index)) for i in range(patch.SCENES) if i + 1 not in own]
+            if len(v) > 1 and all(np.isfinite(v)) and abs(v[1] - v[0]) > .005: out[(s, code, p.index)] = v[1]
+    return out
+
+
+def settle(raw, held=None):
+    """A imagem com o valor guardado no lugar da posicao do pedal de expressao. held: de outra leitura do mesmo patch (ver ridden)."""
+    import struct
+    from ampero2 import patch
+    codes, b = patch.parse_image(raw).slot_codes, bytearray(raw)
+    for (s, code, i), v in (ridden(raw) if held is None else held).items():
+        if codes[s] == code: struct.pack_into("<f", b, patch._PARAMS + patch._SLOT_STRIDE * s + 4 * i, v)
+    return bytes(b)
+
+
+def changes(old, new):
     """Comandos que levam o buffer de `old` a `new` (listas de blocos): so o que mudou, para trocar A/B ou ligar um pedal na hora.
-    src: o patch de onde o timbre veio; com ele o liga/desliga respeita as 5 cenas (ver scene_rows)."""
-    if src: was, now = scene_rows(src, old), scene_rows(src, new)
+    O liga/desliga vai so na cena 1: ao salvar, a pedaleira leva junto as cenas que acompanham ela (ver own_scenes)."""
     old, new = ({b["slot"]: b for b in x} for x in (old, new))
     same = same_model
     knobs = lambda b: {k["index"]: float(k["value"]) for k in b["knobs"]}
@@ -800,7 +816,6 @@ def changes(old, new, src=None):
         else:
             models.append(("model", s, b["category"], b["model"]))
             params += [("param", s, i, f"{v:g}") for i, v in knobs(b).items()]
-    if src: return models + params + [("powers", i + 1, *r) for i, r in enumerate(now) if models or r != was[i]]
     p = powers(new)
     return models + params + ([("powers", 1, *p)] if models or p != powers(old) else [])
 
@@ -833,7 +848,11 @@ def blocks_of(raw):
 
 def source_of(raw, label, read="pedal"):
     """O que a Sala guarda do patch original, para mandar so as diferencas e conferir na volta."""
-    img, blocks = blocks_of(raw)
+    held = ridden(raw); img, blocks = blocks_of(settle(raw, held))
+    for b in blocks:            # para a tela: cenas com ajuste proprio e knobs no pedal de expressao
+        own = {str(k["index"]): o for k in b["knobs"] if (o := own_scenes(raw, b["slot"], k["index"]))}
+        exp = [i for s, _, i in held if s == b["slot"]]
+        b.update({**({"own": own} if own else {}), **({"own_on": o} if (o := own_scenes(raw, b["slot"])) else {}), **({"exp": exp} if exp else {})})
     return {"patch": label, "name": img.header.name.strip(), "blocks": blocks, "powers": [[int(x) for x in r] for r in img.powers],
             "scene_names": list(img.scene_names), "tempo": img.tempos[0], "read": read, "at": datetime.now().isoformat(timespec="seconds")}
 
@@ -889,16 +908,17 @@ def cmd_patch_open(o):
     "atual" = o patch selecionado, com os ajustes que ainda nao foram salvos nela. Sem pedaleira, usa o ultimo backup completo."""
     from ampero2 import protocol
     st = json.loads(AUDITION.read_text()) if AUDITION.exists() else None
-    live, start, tweak, label = bool(midi_card()), None, None, o.patch
+    live, start, tweak, label = bool(midi_card()), None, None, o.patch; buf = None
     if live:
         fw = firmware()
         if fw != KNOWN_FW: die(f"firmware {fw}; o protocolo foi mapeado na {KNOWN_FW}")
         here = current_label(); start = st["start"] if st and st["slot"] == here else here
         if label == "atual": label = here
         if here == label:
-            if not (st and st["slot"] == here): _, tweak = blocks_of(read_patch(label))     # ajustes feitos na propria pedaleira
+            if not (st and st["slot"] == here): buf = read_patch(label)     # ajustes feitos na propria pedaleira
             leave(label)
-        src = source_of(read_patch(label), label)
+        raw = read_patch(label); src = source_of(raw, label)
+        if buf: _, tweak = blocks_of(settle(buf, ridden(raw)))
     else:
         if label == "atual": die("ligue a pedaleira para abrir o patch que esta tocando")
         d = last_full_backup(); f = d / f"{label}.bin" if d else None
@@ -914,7 +934,7 @@ def cmd_patch_open(o):
     if known: (f.parent / "plan.antes.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False))
     if not same_blocks(plan["blocks"], fresh) or not known:
         why = {(b["slot"], b["category"], b["model"]): b["why"] for b in plan["blocks"]}
-        plan["blocks"] = [{**{k: v for k, v in b.items() if k != "scenes"}, "why": why.get((b["slot"], b["category"], b["model"]), "")} for b in fresh]
+        plan["blocks"] = [{**{k: v for k, v in b.items() if k not in ("scenes", "own", "own_on", "exp")}, "why": why.get((b["slot"], b["category"], b["model"]), "")} for b in fresh]
     plan["edited"] = fresh is tweak
     if plan.get("strategy") == "patch" or not plan.get("bpm"): plan["bpm"] = src["tempo"]
     plan["source"] = src; plan["dsp"] = pedal.dsp_estimate(plan["blocks"])
@@ -970,7 +990,7 @@ def cmd_audition(o):
     ready(plan)
     if o.live and st and "blocks" in st:        # ja esta tocando: so as diferencas, sem recarregar o patch
         if current_label() != st["slot"]: die("a pedaleira saiu do timbre em teste (trocou de patch?)")
-        cmds = changes(st["blocks"], plan["blocks"], plan.get("source"))
+        cmds = changes(st["blocks"], plan["blocks"])
         AUDITION.write_text(json.dumps({k: v for k, v in st.items() if k != "blocks"}))     # se falhar no meio, o proximo envio e completo
         for c in cmds: amp_scene1(*c)
         playing(o.plan, st, plan["blocks"])
@@ -982,7 +1002,7 @@ def cmd_audition(o):
         AUDITION.unlink(missing_ok=True)
         load_source(src); amp("scene", 1); time.sleep(.4)
         if amp("input-source").strip() == "usb34": amp("input-source", "input")
-        for c in changes(src["blocks"], plan["blocks"], src): amp_scene1(*c)
+        for c in changes(src["blocks"], plan["blocks"]): amp_scene1(*c)
         playing(o.plan, {"slot": slot, "start": start}, plan["blocks"])
         print(json.dumps({"slot": slot, "start": start})); return
     if st and current_label() == st["slot"]:
@@ -1402,29 +1422,38 @@ def link(path, dest, raw):
     return {"dest": dest, "name": src["name"], "tone": path.parent.name, **st}
 
 
-def kept(before, after, src, blocks):
-    """Confere a gravacao sobre um patch existente. Devolve (erros, knobs que mudaram tambem nas outras cenas)."""
-    bad, spread = [], []
-    for k, n in (("footswitches", "footswitches"), ("scene_names", "nomes das cenas"), ("tempos", "andamento"), ("patch_midi", "MIDI do patch")):
-        if getattr(before, k) != getattr(after, k): bad.append(f"{n} mudou")
-    used = [b["slot"] for b in blocks]
-    if [[int(r[s]) for s in used] for r in after.powers] != [[r[s] for s in used] for r in scene_rows(src, blocks)]: bad.append("liga/desliga das cenas nao bate")
-    base, cat = {b["slot"]: b for b in src["blocks"]}, catalog()
+def unride(src, blocks):
+    """Comandos que repoem o valor guardado dos knobs no pedal de expressao: sem isso, salvar gravaria a posicao do pedal (volume 0)."""
+    base, out = {b["slot"]: b for b in src["blocks"]}, []
     for b in blocks:
         a = base.get(b["slot"])
-        if not same_model(a, b): continue
-        k0, k1 = ({k["index"]: k["value"] for k in x["knobs"]} for x in (a, b))
-        for p in cat.find(b["category"], b["model"]).params:
-            was, now = ([x.param(i, b["slot"], p.index) for i in range(1, 5)] for x in (before, after))
-            if max(abs(x - y) for x, y in zip(was, now)) <= .05: continue
-            (spread if abs(k1.get(p.index, float(p.default or 0)) - k0[p.index]) > 1e-3 else bad).append(f"{b['model']} {p.name}")
-    return [x if " mudou" in x or "nao bate" in x else f"{x} mudou nas outras cenas" for x in bad], spread
+        if same_model(a, b): out += [("param", b["slot"], k["index"], f"{k['value']:g}") for k in b["knobs"] if k["index"] in a.get("exp", [])]
+    return out
+
+
+def kept(raw, back, src, blocks):
+    """Confere a gravacao sobre um patch existente (imagens lidas antes e depois). Devolve (erros, o que mudou so em parte das cenas)."""
+    from ampero2 import patch
+    was, now = patch.parse_image(settle(raw)), patch.parse_image(settle(back)); bad, stay = [], []
+    for k, n in (("footswitches", "footswitches"), ("scene_names", "nomes das cenas"), ("tempos", "andamento"), ("patch_midi", "MIDI do patch")):
+        if getattr(was, k) != getattr(now, k): bad.append(f"{n} mudou")
+    base, cat = {b["slot"]: b for b in src["blocks"]}, catalog()
+    for b in blocks:
+        s = b["slot"]; same = same_model(base.get(s), b)
+        def look(name, index, get, tol):
+            own = own_scenes(raw, s, index) if same else []         # trocar o bloco apaga os ajustes por cena daquele lugar
+            for i in range(1, 5):
+                if abs(get(now, i) - get(was if i + 1 in own else now, i if i + 1 in own else 0)) > tol: bad.append(f"{name}: a cena {i + 1} nao ficou como devia")
+            if own and abs(get(now, 0) - get(was, 0)) > tol: stay.append(f"{name} (cena {', '.join(map(str, own))})")
+        look(b["model"] + " ligado", None, lambda img, i: int(img.powers[i][s]), 0)
+        for p in cat.find(b["category"], b["model"]).params: look(f"{b['model']} {p.name}", p.index, lambda img, i: img.param(i, s, p.index), .05)
+    return bad, stay
 
 
 def apply_patch(o, plan):
     """Grava um timbre que veio de um patch: carrega o original, manda so as diferencas e salva nele mesmo (--update) ou em outro slot."""
     from ampero2 import patch
-    src, blocks = plan["source"], plan["blocks"]; home = src["patch"]; cmds = changes(src["blocks"], blocks, src)
+    src, blocks = plan["source"], plan["blocks"]; home = src["patch"]; cmds = [*changes(src["blocks"], blocks), *unride(src, blocks)]
     if not o.write:
         print(f"\nDRY-RUN (nada enviado). Sobre o patch {home}:")
         for c in [("load", home), ("scene", 1), *cmds, ("save", o.dest, o.name[:16])]: print("  ampero2", *c)
@@ -1437,20 +1466,20 @@ def apply_patch(o, plan):
     old = read_patch(o.dest); bk = BACKUPS / f"{o.dest}-{datetime.now():%Y%m%d-%H%M%S}.bin"; bk.write_bytes(old); print(f"backup: {bk}")
     if o.dest != home and not is_blank(old) and not o.overwrite:
         read_patch(start); die(f"{o.dest} tem conteudo (mesmo que se chame 'Empty'); escolha outro ou use --overwrite")
-    raw, _ = load_source(src); before = patch.parse_image(raw)
+    raw, src = load_source(src); cmds = [*changes(src["blocks"], blocks), *unride(src, blocks)]
     time.sleep(.5); amp("scene", 1); time.sleep(.4)
     for c in cmds: amp_scene1(*c)
     amp_scene1("save", o.dest, o.name[:16]); time.sleep(.5)
     leave(o.dest)                               # sai e volta: prova que ficou na memoria, nao so no buffer
     bad = []
     if o.dest != home and not same_source(source_of(read_patch(home), home), src): bad.append(f"o original {home} mudou")
-    back = read_patch(o.dest); after, got = blocks_of(back)
-    bad += compare(after, blocks, o.name); more, spread = kept(before, after, src, blocks); bad += more
+    back = read_patch(o.dest)
+    bad += compare(patch.parse_image(settle(back)), blocks, o.name); more, stay = kept(raw, back, src, blocks); bad += more
     print(amp("show", o.dest))
     if bad: die("leitura de volta nao bate: " + "; ".join(bad) + f". O patch de antes esta em {bk}")
-    if spread: print("nas cenas 2 a 5 tambem mudou: " + ", ".join(spread))
+    if stay: print("cenas com ajuste proprio, que ficaram como estavam: " + "; ".join(stay))
     print(f"gravado e conferido em {o.dest} ({o.name[:16]})")
-    print("APLICADO " + json.dumps({**link(o.plan, o.dest, back), "scenes": spread}, ensure_ascii=False))
+    print("APLICADO " + json.dumps({**link(o.plan, o.dest, back), "scenes": stay}, ensure_ascii=False))
 
 
 def compare(img, want, name):
@@ -1508,7 +1537,7 @@ def cmd_apply(o):
     time.sleep(0.5)
     if o.dest != start: read_patch(start)        # sai e volta: prova que ficou na memoria, nao so no buffer
     from ampero2 import patch
-    back = read_patch(o.dest); bad = compare(patch.parse_image(back), plan["blocks"], o.name)
+    back = read_patch(o.dest); bad = compare(patch.parse_image(settle(back)), plan["blocks"], o.name)
     print(amp("show", o.dest))
     if bad: die("leitura de volta nao bate: " + "; ".join(bad))
     AUDITION.unlink(missing_ok=True)

@@ -66,8 +66,9 @@ Atalhos: `←` `→` troca de equipamento, `Espaço` liga/desliga, `A` e `B` com
 - O ToneCraft manda **só o que você mudou**. Cenas, footswitches, pedal de expressão, MIDI e andamento continuam no patch.
 - Atualize o próprio patch, salve uma cópia num slot vazio ou salve por cima de outro (com confirmação). O conteúdo anterior do
   slot vai para `backups/`, e o resultado é lido de volta e conferido.
-- **Limite das cenas:** a Ampero só aceita edição pela cena 1, e o valor de um knob vale para as 5. Quando o knob tinha
-  valores diferentes por cena, a tela avisa antes de salvar.
+- **Cenas:** a Ampero só aceita edição pela cena 1. Ao salvar, as cenas que tinham o mesmo ajuste da cena 1 mudam junto; as que
+  têm ajuste próprio ficam como estavam, e a tela diz quais são antes de salvar.
+- **Pedal de expressão:** o volume que está no pedal aparece com o valor salvo no patch, e a posição do pedal nunca é gravada.
 - Com a pedaleira desligada, os patches abrem pelo último backup completo e os ajustes ficam guardados no computador.
 
 ## Ajuste fino
@@ -172,9 +173,9 @@ differs by more than 1.5 dB. Distance compares tonal balance only (100 Hz-6 kHz)
 | Gain / delay estimator | validated on synthetic guitar only (`tests/validate_estimator.py`); one real song run, not judged by ear |
 | NAM strategy, DSP budget, custom IR | synthetic tests only (`tests/validate_effects.py`); DSP costs other than NAM are partly measured |
 | IR, Sound Clone and NAM upload from Linux | one of each written to empty slots and played on the pedal (2026-12-03) |
-| Tone room: live A/B, bypass, block changes | scripted Chrome and simulated pedal only; not run on hardware |
-| Open, edit and rewrite an existing patch (`patch-open`, `apply --update`) | simulated pedal only (`tests/validate_patches.py`) and scripted Chrome; not run on hardware. Knob edits spreading to all 5 scenes comes from the protocol notes, not from our own measurement |
-| Fine tuning (`tune`) | simulated pedal only (`tests/validate_fino.py`); not run on hardware |
+| Tone room: live A/B, bypass, block changes | run on the pedal (2026-12-16): one knob or bypass about 0.7 s from the command line; returning to the original is exact. The owner played through it and reported it working |
+| Open, edit and rewrite an existing patch (`patch-open`, `apply --update`) | run on the pedal (2026-12-16) with a factory patch that uses scenes: copy to an empty slot, update of that copy, original byte-identical. Opening, live edits and saving a copy also done from the UI |
+| Fine tuning (`tune`) | one run on the pedal (2026-12-16): measurement noise 0.01, distance to the request cut from 4.0 to 2.0, stopped there because several knobs hit the allowed range |
 
 It does **not** recover the exact effect chain: it estimates gain class, delay and reverb tail, and suggests amp (or a loaded NAM model) and cab.
 Modulation, wah and microphone are not estimated; cab/IR and EQ are matched by re-amping your own take.
